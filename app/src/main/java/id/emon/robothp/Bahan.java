@@ -31,6 +31,13 @@ public class Bahan {
 
     public static final String MANIFEST_URL =
             "https://raw.githubusercontent.com/depinna3-hue/robot-hp-emon/main/bahan.json";
+    // Jalur utama manifest lewat API GitHub: cache-nya cuma 60 detik.
+    // raw.githubusercontent menyimpan salinan 300 detik di edge CDN dan
+    // penanda ?t= tidak menembusnya (terbukti di Vivo Emon 15 Des 2026:
+    // v0.8 rilis 00.13, aplikasi tetap membaca manifest 0.7 sampai 00.15,
+    // baru 0.8 terlihat 00.18), jadi pembaruan terasa tidak berfungsi.
+    public static final String MANIFEST_API_URL =
+            "https://api.github.com/repos/depinna3-hue/robot-hp-emon/contents/bahan.json?ref=main";
 
     private static final String MANIFEST_CADANGAN =
             "{\"versi\":\"0.5\",\"bahan\":{"
@@ -104,10 +111,9 @@ public class Bahan {
             JSONObject g = Store.load(c).optJSONObject("global");
             if (g != null) server = g.optString("server_bahan", "").trim();
         } catch (Exception ignored) {}
-        String url = server.isEmpty() ? MANIFEST_URL : server;
         try {
             kabar.kabar("Mengambil daftar bahan dari GitHub...");
-            JSONObject o = new JSONObject(unduhTeks(url));
+            JSONObject o = new JSONObject(ambilManifestTeks(server));
             JSONObject b = o.optJSONObject("bahan");
             if (b != null && b.has("jni_" + abi())) return o;
             kabar.kabar("Daftar bahan GitHub belum berisi mesin untuk HP ini, pakai daftar cadangan.");
@@ -140,7 +146,9 @@ public class Bahan {
                         : "Mengunduh " + kunci + "...");
                 HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
                 con.setConnectTimeout(30000); con.setReadTimeout(120000);
-                con.setRequestProperty("User-Agent", "RobotHpEmon/0.5");
+                con.setRequestProperty("User-Agent", "RobotHpEmon/bahan");
+        if (url.contains("api.github.com"))
+            con.setRequestProperty("Accept", "application/vnd.github.raw+json");
                 con.setInstanceFollowRedirects(true);
                 if (sudah > 0) con.setRequestProperty("Range", "bytes=" + sudah + "-");
                 int kode = con.getResponseCode();
@@ -189,6 +197,16 @@ public class Bahan {
         throw terakhir == null ? new Exception("Unduh " + kunci + " gagal.") : terakhir;
     }
 
+    // Manifest segar: API GitHub dulu (cache 60 detik), raw sebagai cadangan
+    // (mis. API kena batas 60 permintaan/jam per IP). Server bahan khusus
+    // dari pengaturan dipakai apa adanya.
+    public static String ambilManifestTeks(String serverKhusus) throws Exception {
+        if (serverKhusus != null && !serverKhusus.isEmpty())
+            return unduhTeks(serverKhusus);
+        try { return unduhTeks(MANIFEST_API_URL); }
+        catch (Exception e) { return unduhTeks(MANIFEST_URL); }
+    }
+
     private static String unduhTeks(String url) throws Exception {
         String segar = url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
         HttpURLConnection con = (HttpURLConnection) new URL(segar).openConnection();
@@ -196,7 +214,9 @@ public class Bahan {
         con.setUseCaches(false);
         con.setRequestProperty("Cache-Control", "no-cache");
         con.setRequestProperty("Pragma", "no-cache");
-        con.setRequestProperty("User-Agent", "RobotHpEmon/0.5");
+        con.setRequestProperty("User-Agent", "RobotHpEmon/bahan");
+        if (url.contains("api.github.com"))
+            con.setRequestProperty("Accept", "application/vnd.github.raw+json");
         int kode = con.getResponseCode();
         if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode + " dari " + url);
         InputStream in = con.getInputStream();

@@ -1,12 +1,12 @@
 {
-  "versi": "0.9",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.9. Server bawaan kosong dihapus: daftar server mulai kosong, profil bawaan lama (Istana Immortal tanpa username/kata sandi) dibuang otomatis saat aplikasi dibuka, robot ditambah lewat impor dokumen .tt/.json atau Tambah robot baru. Streaming langsung pola Alfia/Parekoy tetap.",
+  "versi": "0.10",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.10. Perbaikan pembaruan otomatis di HP Vivo: manifest diambil lewat API GitHub (cache 60 detik) bukan raw (cache 300 detik di edge CDN, penanda waktu tidak menembusnya) dan aplikasi mengecek ulang sendiri tiap 70 detik sampai 4 kali, jadi pop up pembaruan tampil tanpa membuka ulang. Server bawaan kosong tetap dihapus (v0.9), streaming langsung tetap.",
   "apk": {
-    "versi": "0.9",
-    "versionCode": 9,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.9/RobotHpEmon.apk",
-    "sha256": "70c09fa093f08756d6845c1e962eaff831721b6bd8870a6d469012b92c0633f3",
-    "catatan": "Server bawaan kosong dihapus, daftar server mulai kosong, impor dokumen untuk menambah robot."
+    "versi": "0.10",
+    "versionCode": 10,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.10/RobotHpEmon.apk",
+    "sha256": "0e624eaf5c53702a34442381343acdb3c491a0d62a2182cc59a2f3bab1e4343f",
+    "catatan": "Pembaruan otomatis diperbaiki: manifest lewat API GitHub (cache 60 detik) dan cek ulang otomatis tiap 70 detik, pop up pembaruan tampil tanpa membuka ulang aplikasi."
   },
   "bahan": {
     "jni_arm64-v8a": {

@@ -4,13 +4,11 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import org.json.JSONObject;
 import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 
 // Pembaruan otomatis saat aplikasi dibuka: cek daftar bahan di GitHub Emon,
 // kalau ada versi aplikasi lebih baru, APK-nya diunduh otomatis (kemajuan
@@ -64,9 +62,11 @@ public class Update {
                 JSONObject g = Store.load(c).optJSONObject("global");
                 if (g != null) server = g.optString("server_bahan", "").trim();
             } catch (Exception ignored) {}
-            String url = server.isEmpty() ? Bahan.MANIFEST_URL : server;
             kabar.kabar("Mengecek pembaruan aplikasi...");
-            JSONObject manifest = new JSONObject(unduhTeks(url));
+            // API GitHub dulu (cache 60 detik), raw cadangan: raw menyimpan
+            // manifest lama 300 detik di edge CDN sehingga pembaruan baru
+            // tidak terlihat dan terasa tidak berfungsi di HP Emon.
+            JSONObject manifest = new JSONObject(Bahan.ambilManifestTeks(server));
             JSONObject apk = manifest.optJSONObject("apk");
             if (apk == null) { kabar.tidakAda("Belum ada info pembaruan aplikasi di GitHub."); return; }
             int kodeBaru = apk.optInt("versionCode", 0);
@@ -152,24 +152,4 @@ public class Update {
         throw terakhir == null ? new Exception("Unduh pembaruan gagal.") : terakhir;
     }
 
-    private static String unduhTeks(String url) throws Exception {
-        // Anti-cache: raw.githubusercontent menyimpan manifest 300 detik di CDN.
-        // Tanpa penanda waktu ini, aplikasi yang dibuka sesaat sesudah versi
-        // baru rilis membaca manifest lama dan mengira sudah versi terbaru.
-        String segar = url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
-        HttpURLConnection con = (HttpURLConnection) new URL(segar).openConnection();
-        con.setConnectTimeout(20000); con.setReadTimeout(30000);
-        con.setUseCaches(false);
-        con.setRequestProperty("Cache-Control", "no-cache");
-        con.setRequestProperty("Pragma", "no-cache");
-        con.setRequestProperty("User-Agent", "RobotHpEmon/update");
-        int kode = con.getResponseCode();
-        if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode + " dari " + url);
-        InputStream in = con.getInputStream();
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384]; int n;
-        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-        in.close();
-        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-    }
 }

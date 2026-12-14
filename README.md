@@ -5,7 +5,13 @@ dari HP, tanpa server. Tampilannya ramah TalkBack, pengaturan lengkap per
 robot, impor dokumen `.tt` / `.json`, tambah robot baru, semua Android
 (arm64-v8a, armeabi-v7a, x86_64, x86, Android 6.0 ke atas).
 
-## Cara kerja v0.5 (pola dari contoh aplikasi Alfia yang dibongkar)
+## Cara kerja (pola dari contoh aplikasi Alfia yang dibongkar)
+
+- **v0.10**: manifest pembaruan/bahan diambil lewat API GitHub
+  (cache 60 detik), bukan raw.githubusercontent (cache 300 detik di edge
+  CDN; penanda `?t=` tidak menembusnya, terbukti di Vivo Emon 15 Des 2026
+  pembaruan baru terlihat ~5 menit sesudah rilis). Aplikasi juga mengecek
+  ulang sendiri tiap 70 detik sampai 4 kali bila belum ada pembaruan.
 
 - **Pembaruan otomatis saat aplikasi dibuka**: aplikasi mengecek `bahan.json`
   di GitHub ini, kalau ada versi lebih baru APK-nya diunduh otomatis

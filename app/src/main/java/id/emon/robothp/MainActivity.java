@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
     private boolean popupUpdateTampil = false;
     private boolean popupGagalUpdateSudah = false;
     private long cekUpdateTerakhir = 0;
+    private int cekUlangOtomatis = 0;
     private void cekPembaruan(final boolean otomatis) {
         cekUpdateTerakhir = System.currentTimeMillis();
         Update.cek(this, otomatis, new Update.Kabar() {
@@ -210,6 +211,15 @@ public class MainActivity extends Activity {
             public void tidakAda(final String pesanTeks) { diLayar(new Runnable() { public void run() {
                 if (!otomatis) pesan(pesanTeks);
                 else {
+                    // Manifest bisa masih salinan cache sesaat sesudah versi
+                    // baru rilis: cek ulang sendiri tiap 70 detik (maks 4x)
+                    // supaya pop up pembaruan tetap tampil tanpa membuka ulang.
+                    if (cekUlangOtomatis < 4) {
+                        cekUlangOtomatis++;
+                        penyegar.postDelayed(new Runnable() { public void run() {
+                            if (!isFinishing()) cekPembaruan(true);
+                        }}, 70000);
+                    }
                     Store.log(MainActivity.this, pesanTeks);
                     if (status != null) status.setText(pesanTeks
                             + " Impor dokumen robot atau tambah robot baru, lalu ketuk dua kali nama server untuk menghubungkan.");
