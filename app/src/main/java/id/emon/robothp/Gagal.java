@@ -20,7 +20,8 @@ public class Gagal {
         StringBuilder sb = new StringBuilder();
         sb.append("LAPORAN KEGAGALAN ROBOT HP EMON\n");
         sb.append("Waktu: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append("\n");
-        sb.append("Versi aplikasi: 0.4\n");
+        sb.append("Versi aplikasi: ").append(Update.versiNama(c))
+          .append(" (kode ").append(Update.versiKode(c)).append(")\n");
         sb.append("HP: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
           .append(", Android ").append(Build.VERSION.RELEASE)
           .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
@@ -57,6 +58,48 @@ public class Gagal {
         } catch (Exception ignored) {}
         Store.log(c, "GAGAL [" + tahap + "] " + (e == null ? rincian : e.getMessage()));
         return isi;
+    }
+
+    // Laporan diagnostik selalu bisa disalin walau belum ada kegagalan
+    // tercatat, supaya Emon tidak pernah ketemu jalan buntu. Tanpa kata sandi.
+    public static String diagnostik(Context c) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("LAPORAN DIAGNOSTIK ROBOT HP EMON\n");
+        sb.append("Waktu: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append("\n");
+        sb.append("Versi aplikasi: ").append(Update.versiNama(c))
+          .append(" (kode ").append(Update.versiKode(c)).append(")\n");
+        sb.append("HP: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+          .append(", Android ").append(Build.VERSION.RELEASE)
+          .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Arsitektur: ").append(Bahan.abi()).append("\n");
+        try {
+            long bebas = c.getFilesDir().getFreeSpace() / 1048576;
+            sb.append("Ruang kosong penyimpanan aplikasi: ").append(bebas).append(" MB\n");
+        } catch (Exception ignored) {}
+        sb.append("Keadaan bahan: ").append(Bahan.ringkasan(c)).append("\n");
+        sb.append("Status bahan terakhir: ").append(RobotService.statusBahan).append("\n");
+        try {
+            org.json.JSONArray robots = Store.load(c).optJSONArray("robots");
+            if (robots != null) for (int i = 0; i < robots.length(); i++) {
+                org.json.JSONObject r = robots.optJSONObject(i);
+                if (r == null) continue;
+                sb.append("Robot ").append(i + 1).append(": ")
+                  .append(r.optString("nama", "Robot"))
+                  .append(", server ").append(r.optString("host", ""))
+                  .append(":").append(r.optInt("tcpport", 0))
+                  .append(", channel ").append(r.optString("channel", ""))
+                  .append(", username ").append(r.optString("username", "").isEmpty() ? "KOSONG" : "terisi")
+                  .append(", kata sandi ").append(r.optString("password", "").isEmpty() ? "KOSONG" : "terisi")
+                  .append(", keadaan ").append(RobotService.keadaan(i)).append("\n");
+            }
+        } catch (Exception ignored) {}
+        String gagal = baca(c);
+        if (!gagal.isEmpty()) sb.append("--- Kegagalan terakhir tercatat ---\n").append(gagal);
+        sb.append("--- Log terakhir ---\n");
+        String[] baris = Store.readLog(c).split("\n");
+        int mulai = Math.max(0, baris.length - 30);
+        for (int i = mulai; i < baris.length; i++) sb.append(baris[i]).append("\n");
+        return sb.toString();
     }
 
     public static String baca(Context c) {

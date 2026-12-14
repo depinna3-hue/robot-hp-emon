@@ -63,9 +63,25 @@ public class RobotEngine {
 
     private void log(String s) { Store.log(ctx, nama + ": " + s); }
 
+    // Kegagalan connect dicatat + pop up tampil (sekali per sesi nyala robot,
+    // percobaan ulang berikutnya cuma log; reset sesudah login berhasil).
+    private volatile boolean gagalConnectDicatat = false;
+    private void catatGagalConnect(String tahap, String sebab) {
+        log(sebab);
+        if (gagalConnectDicatat) return;
+        gagalConnectDicatat = true;
+        RobotService.catatGagal(Gagal.simpan(ctx, tahap + " robot " + nama,
+                new Exception(sebab),
+                "Server: " + cfg.optString("host", "") + ":" + cfg.optInt("tcpport", 0)
+                + ", channel: " + cfg.optString("channel", "")
+                + ", username: " + (cfg.optString("username", "").isEmpty() ? "KOSONG" : "terisi")
+                + ", kata sandi: " + (cfg.optString("password", "").isEmpty() ? "KOSONG" : "terisi")));
+    }
+
     public void mulai() {
         if (jalan) return;
         jalan = true;
+        gagalConnectDicatat = false;
         utasUtama = new Thread(new Runnable() { public void run() { kerja(); } });
         utasUtama.start();
         utasPutar = new Thread(new Runnable() { public void run() { putarTerus(); } });
@@ -104,10 +120,10 @@ public class RobotEngine {
         String host = cfg.optString("host", "").trim();
         int tcp = cfg.optInt("tcpport", 10333);
         int udp = cfg.optInt("udpport", tcp);
-        if (host.isEmpty()) { log("Host masih kosong."); tidur(60000); return; }
+        if (host.isEmpty()) { catatGagalConnect("menghubungkan", "Alamat server masih kosong."); tidur(60000); return; }
         setKeadaan("menyambung"); log("Menyambung ke " + host + ":" + tcp + " (" + Bahan.abi() + ")...");
         if (!tt.connect(host, tcp, udp, 0, 0, false)) {
-            log("Gagal mulai sambungan.");
+            catatGagalConnect("menghubungkan", "Gagal mulai sambungan ke " + host + ":" + tcp + ".");
             return;
         }
         boolean sudahLogin = false;
@@ -123,21 +139,27 @@ public class RobotEngine {
                         cfg.optString("password", ""));
                 setKeadaan("terhubung, login"); log("Terhubung, login sebagai " + nick + " (cmd " + cmd + ")...");
             } else if (ev == EV_CON_FAILED) {
-                setKeadaan("gagal menyambung"); log("Sambungan gagal.");
+                setKeadaan("gagal menyambung");
+                catatGagalConnect("menghubungkan", "Sambungan ke server gagal (EV_CON_FAILED). Cek alamat server, port, dan jaringan HP.");
                 return;
             } else if (ev == EV_CON_LOST) {
-                setKeadaan("sambungan hilang"); log("Sambungan hilang.");
+                setKeadaan("sambungan hilang");
+                catatGagalConnect("menghubungkan", "Sambungan ke server hilang (EV_CON_LOST).");
                 return;
             } else if (ev == EV_MYSELF_LOGGEDIN) {
                 sudahLogin = true;
+                gagalConnectDicatat = false;
                 setKeadaan("terhubung"); log("Login berhasil. ID saya " + tt.getMyUserID());
                 String status = cfg.optString("status", "");
                 if (!status.isEmpty()) tt.doChangeStatus(0, status);
                 joinChannel();
                 sudahJoin = true;
             } else if (ev == EV_CMD_ERROR) {
-                if (msg.clienterrormsg != null)
-                    log("Server menolak: " + msg.clienterrormsg.szErrorMsg);
+                String pesanServer = msg.clienterrormsg == null ? "" : msg.clienterrormsg.szErrorMsg;
+                if (!sudahLogin)
+                    catatGagalConnect("login", "Server menolak login: " + pesanServer
+                            + " Cek username dan kata sandi akun robot di pengaturan.");
+                else log("Server menolak: " + pesanServer);
             } else if (ev == EV_USER_JOINED) {
                 if (msg.user != null && msg.user.nUserID != tt.getMyUserID()
                         && msg.user.nChannelID == tt.getMyChannelID()) {

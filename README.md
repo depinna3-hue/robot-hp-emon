@@ -5,7 +5,19 @@ dari HP, tanpa server. Tampilannya ramah TalkBack, pengaturan lengkap per
 robot, impor dokumen `.tt` / `.json`, tambah robot baru, semua Android
 (arm64-v8a, armeabi-v7a, x86_64, x86, Android 6.0 ke atas).
 
-## Cara kerja v0.4 (pola dari contoh aplikasi Alfia yang dibongkar)
+## Cara kerja v0.5 (pola dari contoh aplikasi Alfia yang dibongkar)
+
+- **Pembaruan otomatis saat aplikasi dibuka**: aplikasi mengecek `bahan.json`
+  di GitHub ini, kalau ada versi lebih baru APK-nya diunduh otomatis
+  (kemajuan persen tampil dan dibacakan, SHA-256 dicek), lalu pop up
+  **Pasang pembaruan** tampil. Android mewajibkan ketuk Pasang sekali.
+  Bisa dimatikan di pengaturan umum, ada juga tombol
+  **Cek pembaruan aplikasi sekarang** di atas.
+- Tombol **Salin kegagalan terakhir** dan **Lihat kegagalan terakhir** ada
+  di paling atas layar utama, tepat di bawah status. Selalu bisa menyalin
+  laporan diagnostik walau belum ada kegagalan tercatat.
+- Kegagalan connect/login dicatat dan pop up kegagalannya tampil
+  (sekali per sesi nyala robot), tidak diam-diam mencoba lagi.
 
 - Layar utama daftar server seperti Alfia/Parekoy: ketuk dua kali nama
   server (misalnya Istana Immortal, alamatnya sudah terisi) untuk
@@ -24,7 +36,7 @@ robot, impor dokumen `.tt` / `.json`, tambah robot baru, semua Android
 - **Kalau gagal, pop up kegagalan tampil** berisi sebab persisnya (tahap
   apa, HTTP berapa, HP apa, ruang kosong, log terakhir) dengan tombol
   **Salin kegagalan** dan **Coba lagi**. Ada juga tombol Salin/Lihat
-  kegagalan terakhir di layar utama. Laporan tidak berisi kata sandi.
+  kegagalan terakhir di paling atas layar utama. Laporan tidak berisi kata sandi.
 
 ## Perintah robot (pesan pribadi ke robot)
 

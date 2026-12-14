@@ -178,6 +178,79 @@ public class MainActivity extends Activity {
         // Izin diminta otomatis begitu aplikasi dibuka (penyimpanan, notifikasi,
         // mikrofon). Sesudah dijawab, bahan diunduh otomatis seperti Alfia.
         mintaIzinLaluUnduh();
+        // Pembaruan aplikasi dicek dan diunduh otomatis begitu aplikasi
+        // dibuka (bisa dimatikan di pengaturan umum). Kalau ada versi baru,
+        // pop up Pasang tampil; Android mewajibkan ketuk Pasang sekali.
+        JSONObject g0 = root.optJSONObject("global");
+        if (g0 == null || g0.optBoolean("cek_update_otomatis", true))
+            cekPembaruan(true);
+    }
+
+    private boolean popupUpdateTampil = false;
+    private void cekPembaruan(final boolean otomatis) {
+        Update.cek(this, otomatis, new Update.Kabar() {
+            public void kabar(final String teks) { diLayar(new Runnable() { public void run() {
+                if (status != null) status.setText(teks);
+            }}); }
+            public void persen(final int persen) { diLayar(new Runnable() { public void run() {
+                if (status != null && persen % 5 == 0)
+                    status.announceForAccessibility("Mengunduh pembaruan " + persen + " persen");
+            }}); }
+            public void siapPasang(final java.io.File apk, final String versiBaru, final String catatan) {
+                diLayar(new Runnable() { public void run() { tampilPopupUpdate(apk, versiBaru, catatan); }});
+            }
+            public void tidakAda(final String pesanTeks) { diLayar(new Runnable() { public void run() {
+                if (!otomatis) pesan(pesanTeks);
+                else if (status != null) Store.log(MainActivity.this, pesanTeks);
+            }}); }
+            public void gagal(final String laporan) { diLayar(new Runnable() { public void run() {
+                if (!otomatis) tampilPopupGagal(laporan);
+                else Store.log(MainActivity.this, "Cek pembaruan otomatis gagal, lihat kegagalan terakhir.");
+            }}); }
+        });
+    }
+    private void diLayar(Runnable r) { penyegar.post(r); }
+
+    private void tampilPopupUpdate(final java.io.File apk, String versiBaru, String catatan) {
+        if (isFinishing() || popupUpdateTampil) return;
+        popupUpdateTampil = true;
+        String isi = "Ada pembaruan Robot HP Emon versi " + versiBaru
+                + " dan sudah diunduh otomatis. Ketuk Pasang pembaruan untuk memasangnya. "
+                + "Android mewajibkan ketuk Pasang sekali, sesudah itu aplikasi terbuka versi baru."
+                + (catatan == null || catatan.isEmpty() ? "" : "\n\nBaru di versi ini: " + catatan);
+        new AlertDialog.Builder(this)
+                .setTitle("Pembaruan siap dipasang")
+                .setMessage(isi)
+                .setPositiveButton("Pasang pembaruan", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { pasangPembaruan(apk); }
+                })
+                .setNegativeButton("Nanti saja", null)
+                .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    public void onDismiss(DialogInterface d) { popupUpdateTampil = false; }
+                })
+                .show();
+        if (status != null) status.announceForAccessibility(
+                "Pembaruan versi " + versiBaru + " sudah diunduh otomatis. Pop up tampil, ketuk Pasang pembaruan.");
+    }
+
+    private void pasangPembaruan(java.io.File apk) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26
+                    && !getPackageManager().canRequestPackageInstalls()) {
+                pesan("Izinkan pasang aplikasi dari Robot HP Emon dulu ya, lalu buka lagi aplikasinya, pembaruan akan ditawarkan lagi.");
+                Intent izin = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(izin);
+                return;
+            }
+            Uri uri = Uri.parse("content://id.emon.robothp.fileprovider/" + apk.getName());
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            tampilPopupGagal(Gagal.simpan(this, "memasang pembaruan aplikasi", e, ""));
+        }
     }
 
     private void mintaIzinLaluUnduh() {
@@ -294,13 +367,31 @@ public class MainActivity extends Activity {
     private void gambar() {
         layar.removeAllViews();
         kolom.clear(); centang.clear();
-        judul("Robot HP Emon", 24);
+        judul("Robot HP Emon versi " + Update.versiNama(this), 24);
         status = new TextView(this);
         if (Build.VERSION.SDK_INT >= 19)
             status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setText(Bahan.ringkasan(this)
                 + " Satu aplikasi bisa menjalankan beberapa robot dari HP ini, semua Android.");
         layar.addView(status);
+
+        // Tombol salin kegagalan di paling atas, hal pertama yang ketemu
+        // TalkBack sesudah status. Selalu bisa menyalin laporan diagnostik
+        // walau belum ada kegagalan tercatat.
+        tombol("Salin kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
+            String laporan = Gagal.baca(MainActivity.this);
+            if (laporan.isEmpty()) laporan = Gagal.diagnostik(MainActivity.this);
+            salinKegagalan(laporan);
+        }});
+        tombol("Lihat kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
+            String laporan = Gagal.baca(MainActivity.this);
+            if (laporan.isEmpty()) laporan = Gagal.diagnostik(MainActivity.this);
+            tampilPopupGagal(laporan);
+        }});
+        tombol("Cek pembaruan aplikasi sekarang", new View.OnClickListener() { public void onClick(View v) {
+            pesan("Mengecek pembaruan aplikasi, kalau ada yang baru langsung diunduh otomatis.");
+            cekPembaruan(false);
+        }});
 
         judul("Daftar server (" + robots().length() + ")", 20);
         TextView petunjuk = new TextView(this);
@@ -388,16 +479,6 @@ public class MainActivity extends Activity {
         tombol("Lihat bahan yang sudah terunduh", new View.OnClickListener() { public void onClick(View v) {
             status.setText(Bahan.ringkasan(MainActivity.this)
                     + " Folder bahan: " + Bahan.dir(MainActivity.this).getAbsolutePath());
-        }});
-        tombol("Salin kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
-            String laporan = Gagal.baca(MainActivity.this);
-            if (laporan.isEmpty()) pesan("Belum ada kegagalan tercatat.");
-            else salinKegagalan(laporan);
-        }});
-        tombol("Lihat kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
-            String laporan = Gagal.baca(MainActivity.this);
-            if (laporan.isEmpty()) pesan("Belum ada kegagalan tercatat.");
-            else tampilPopupGagal(laporan);
         }});
 
         judul("Jalankan robot dari HP", 20);

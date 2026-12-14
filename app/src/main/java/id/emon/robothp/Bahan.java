@@ -16,7 +16,7 @@ import java.security.MessageDigest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-// Bahan otomatis v0.4, pola dari contoh aplikasi Alfia yang dibongkar:
+// Bahan otomatis v0.5, pola dari contoh aplikasi Alfia yang dibongkar:
 // mesin YouTube Java murni bawaan aplikasi (tanpa Python/yt-dlp besar),
 // yang diunduh otomatis tinggal libTeamTalk5-jni.so sesuai arsitektur HP
 // (zip belasan MB dari GitHub Emon), BUKAN SDK 137 MB utuh yang dulu
@@ -33,7 +33,7 @@ public class Bahan {
             "https://raw.githubusercontent.com/depinna3-hue/robot-hp-emon/main/bahan.json";
 
     private static final String MANIFEST_CADANGAN =
-            "{\"versi\":\"0.4\",\"bahan\":{"
+            "{\"versi\":\"0.5\",\"bahan\":{"
             + "\"jni_arm64-v8a\":{\"url\":\"https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-arm64-v8a.zip\",\"sha256\":\"dd2f43cab61361157236184747073b984a3acd9e4bec5777cb3ebd06c05b4a20\"},"
             + "\"jni_armeabi-v7a\":{\"url\":\"https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-armeabi-v7a.zip\",\"sha256\":\"94725d58b82124e8642908f628109c7ea48e026fe6880f1b685402a8e4c98f59\"},"
             + "\"jni_x86\":{\"url\":\"https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-x86.zip\",\"sha256\":\"f664486a2642fd1581a59fd1aa3f1d9487401ffb9ecff036116fcf303af199c6\"},"
@@ -140,7 +140,7 @@ public class Bahan {
                         : "Mengunduh " + kunci + "...");
                 HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
                 con.setConnectTimeout(30000); con.setReadTimeout(120000);
-                con.setRequestProperty("User-Agent", "RobotHpEmon/0.4");
+                con.setRequestProperty("User-Agent", "RobotHpEmon/0.5");
                 con.setInstanceFollowRedirects(true);
                 if (sudah > 0) con.setRequestProperty("Range", "bytes=" + sudah + "-");
                 int kode = con.getResponseCode();
@@ -192,7 +192,7 @@ public class Bahan {
     private static String unduhTeks(String url) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(20000); con.setReadTimeout(30000);
-        con.setRequestProperty("User-Agent", "RobotHpEmon/0.4");
+        con.setRequestProperty("User-Agent", "RobotHpEmon/0.5");
         int kode = con.getResponseCode();
         if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode + " dari " + url);
         InputStream in = con.getInputStream();

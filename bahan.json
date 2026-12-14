@@ -1,6 +1,13 @@
 {
-  "versi": "0.4",
-  "keterangan": "Daftar bahan Robot HP Emon v0.4. Mesin YouTube Java murni bawaan aplikasi, tanpa Python/yt-dlp besar. Yang diunduh otomatis cuma libTeamTalk5-jni.so sesuai arsitektur HP (zip belasan MB), bukan SDK 137 MB utuh. Kemajuan tampil tiap 1 persen, unduhan bisa resume, SHA-256 dicek. Kalau gagal pop up kegagalan tampil dengan tombol Salin kegagalan.",
+  "versi": "0.5",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.5. Aplikasi mengecek dan mengunduh pembaruan otomatis begitu dibuka, lalu pop up Pasang tampil. Mesin YouTube Java murni bawaan aplikasi, tanpa Python besar. Yang diunduh otomatis cuma libTeamTalk5-jni.so sesuai arsitektur HP. Tombol Salin kegagalan di paling atas layar, gagal connect dicatat dan pop up-nya tampil.",
+  "apk": {
+    "versi": "0.5",
+    "versionCode": 5,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.5/RobotHpEmon.apk",
+    "sha256": "8b96e31a08234d35a6fddeeb55b144b3c607173907655787142e4a0ac6196a3e",
+    "catatan": "Pembaruan otomatis saat aplikasi dibuka, tombol Salin kegagalan di paling atas, pop up kegagalan connect."
+  },
   "bahan": {
     "jni_arm64-v8a": {
       "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-arm64-v8a.zip",
