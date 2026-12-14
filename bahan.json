@@ -1,12 +1,12 @@
 {
-  "versi": "0.6",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.6. Perbaikan impor .tt: alamat server diambil dari <address> (dulu XML mentah masuk ke host sehingga gagal connect), profil lama yang rusak diperbaiki otomatis, kata sandi disensor di laporan kegagalan. Aplikasi mengecek dan mengunduh pembaruan otomatis begitu dibuka.",
+  "versi": "0.7",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.7. Perbaikan pembaruan otomatis: manifest anti-cache (dulu cache CDN 300 detik membuat aplikasi mengira sudah versi terbaru), cek ulang tiap kembali ke aplikasi, kegagalan pembaruan tampil pop up salin, status tidak ditimpa. Termasuk perbaikan impor .tt v0.6.",
   "apk": {
-    "versi": "0.6",
-    "versionCode": 6,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.6/RobotHpEmon.apk",
-    "sha256": "5473655f11c85dd134da7c956305380bc67bf8a71d9e6d6615e25cc8a5aba8cf",
-    "catatan": "Perbaikan impor .tt (host dari <address>), profil rusak lama diperbaiki otomatis, sensor kata sandi di laporan."
+    "versi": "0.7",
+    "versionCode": 7,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.7/RobotHpEmon.apk",
+    "sha256": "04b9eac9baa0967a66c8909337a5e5a2840392efe4ff5552ab3f84942f5f45a0",
+    "catatan": "Pembaruan otomatis diperbaiki (anti-cache, cek ulang saat kembali ke aplikasi, pop up gagal pembaruan) + perbaikan impor .tt."
   },
   "bahan": {
     "jni_arm64-v8a": {

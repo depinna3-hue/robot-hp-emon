@@ -153,8 +153,15 @@ public class Update {
     }
 
     private static String unduhTeks(String url) throws Exception {
-        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        // Anti-cache: raw.githubusercontent menyimpan manifest 300 detik di CDN.
+        // Tanpa penanda waktu ini, aplikasi yang dibuka sesaat sesudah versi
+        // baru rilis membaca manifest lama dan mengira sudah versi terbaru.
+        String segar = url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
+        HttpURLConnection con = (HttpURLConnection) new URL(segar).openConnection();
         con.setConnectTimeout(20000); con.setReadTimeout(30000);
+        con.setUseCaches(false);
+        con.setRequestProperty("Cache-Control", "no-cache");
+        con.setRequestProperty("Pragma", "no-cache");
         con.setRequestProperty("User-Agent", "RobotHpEmon/update");
         int kode = con.getResponseCode();
         if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode + " dari " + url);

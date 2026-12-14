@@ -66,11 +66,16 @@ public class MainActivity extends Activity {
         penyegar.postDelayed(this, 1000);
     }};
 
+    private String statusBahanTerakhir = "";
     private void segarkanStatusBahan() {
         String st = RobotService.statusBahan;
+        // Hanya terapkan bila berubah: dulu status bahan lama ditimpakan lagi
+        // tiap detik sehingga kabar pembaruan tidak pernah terbaca TalkBack.
         if (st != null && !st.isEmpty() && status != null
-                && !st.equals(status.getText().toString()))
+                && !st.equals(statusBahanTerakhir)) {
+            statusBahanTerakhir = st;
             status.setText(st);
+        }
         int persen = RobotService.persenBahan;
         if (RobotService.bahanBerjalan && persen >= 0 && persen % 5 == 0
                 && persen != persenDiumumkan && status != null) {
@@ -187,7 +192,10 @@ public class MainActivity extends Activity {
     }
 
     private boolean popupUpdateTampil = false;
+    private boolean popupGagalUpdateSudah = false;
+    private long cekUpdateTerakhir = 0;
     private void cekPembaruan(final boolean otomatis) {
+        cekUpdateTerakhir = System.currentTimeMillis();
         Update.cek(this, otomatis, new Update.Kabar() {
             public void kabar(final String teks) { diLayar(new Runnable() { public void run() {
                 if (status != null) status.setText(teks);
@@ -201,11 +209,19 @@ public class MainActivity extends Activity {
             }
             public void tidakAda(final String pesanTeks) { diLayar(new Runnable() { public void run() {
                 if (!otomatis) pesan(pesanTeks);
-                else if (status != null) Store.log(MainActivity.this, pesanTeks);
+                else {
+                    Store.log(MainActivity.this, pesanTeks);
+                    if (status != null) status.setText(pesanTeks
+                            + " Ketuk dua kali nama server untuk menghubungkan.");
+                }
             }}); }
             public void gagal(final String laporan) { diLayar(new Runnable() { public void run() {
-                if (!otomatis) tampilPopupGagal(laporan);
-                else Store.log(MainActivity.this, "Cek pembaruan otomatis gagal, lihat kegagalan terakhir.");
+                // Kegagalan pembaruan otomatis tidak boleh diam: pop up tampil
+                // sekali per sesi dengan tombol Salin kegagalan.
+                if (!otomatis || !popupGagalUpdateSudah) {
+                    popupGagalUpdateSudah = true;
+                    tampilPopupGagal(laporan);
+                } else Store.log(MainActivity.this, "Cek pembaruan otomatis gagal lagi.");
             }}); }
         });
     }
@@ -285,6 +301,17 @@ public class MainActivity extends Activity {
             pesan("Izin dijawab, bahan robot diunduh otomatis sekarang.");
             unduhBahanOtomatis();
         }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // Kembali ke aplikasi yang sudah terbuka juga dihitung membuka:
+        // cek pembaruan lagi bila cek terakhir sudah lewat 60 detik.
+        // Ini juga menawarkan lagi pembaruan sesudah izin pasang diberikan.
+        JSONObject g = root == null ? null : root.optJSONObject("global");
+        boolean auto = g == null || g.optBoolean("cek_update_otomatis", true);
+        if (auto && System.currentTimeMillis() - cekUpdateTerakhir > 60000)
+            cekPembaruan(true);
     }
 
     @Override protected void onDestroy() {

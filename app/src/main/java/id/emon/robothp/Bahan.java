@@ -190,8 +190,12 @@ public class Bahan {
     }
 
     private static String unduhTeks(String url) throws Exception {
-        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        String segar = url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
+        HttpURLConnection con = (HttpURLConnection) new URL(segar).openConnection();
         con.setConnectTimeout(20000); con.setReadTimeout(30000);
+        con.setUseCaches(false);
+        con.setRequestProperty("Cache-Control", "no-cache");
+        con.setRequestProperty("Pragma", "no-cache");
         con.setRequestProperty("User-Agent", "RobotHpEmon/0.5");
         int kode = con.getResponseCode();
         if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode + " dari " + url);
