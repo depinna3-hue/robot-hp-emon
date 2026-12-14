@@ -363,13 +363,19 @@ public class RobotEngine {
 
     private volatile long frameTerakhir = 0;
 
-    // Streaming langsung: decoder HP membaca URL audio dari internet.
+    // Streaming langsung: decoder HP membaca URL audio dari internet
+    // lewat SumberRange (readAt selalu pakai header Range potongan kecil).
+    // Cara lama ex.setDataSource(url) mengambil GET polos tanpa Range,
+    // ditolak googlevideo HTTP 403: "Failed to instantiate extractor".
     private void putarStream(YouTube.Stream stream) throws Exception {
+        SumberRange sumber = new SumberRange(stream.url, stream.ua, stream.panjang);
         MediaExtractor ex = new MediaExtractor();
-        java.util.Map<String, String> header = new java.util.HashMap<String, String>();
-        header.put("User-Agent", stream.ua);
-        ex.setDataSource(stream.url, header);
-        putarExtractor(ex);
+        try {
+            ex.setDataSource(sumber);
+            putarExtractor(ex);
+        } finally {
+            sumber.close();
+        }
     }
 
     private void putarFile(File berkas) throws Exception {

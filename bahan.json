@@ -1,12 +1,12 @@
 {
-  "versi": "0.10",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.10. Perbaikan pembaruan otomatis di HP Vivo: manifest diambil lewat API GitHub (cache 60 detik) bukan raw (cache 300 detik di edge CDN, penanda waktu tidak menembusnya) dan aplikasi mengecek ulang sendiri tiap 70 detik sampai 4 kali, jadi pop up pembaruan tampil tanpa membuka ulang. Server bawaan kosong tetap dihapus (v0.9), streaming langsung tetap.",
+  "versi": "0.11",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.11. Perbaikan streaming nggak bunyi (laporan Emon 15 Des 2026): lagu streaming langsung lewat MediaDataSource kustom yang selalu mengambil potongan Range 256 KB (cara lama extractor mengambil GET polos tanpa Range, ditolak googlevideo HTTP 403, Failed to instantiate extractor). Potongan ditolak 403 dikecilkan separuh. Probe URL sekarang potongan 256 KB, unduhan cadangan 256 KB mengecil separuh saat 403. Pembaruan otomatis jalur API GitHub tetap.",
   "apk": {
-    "versi": "0.10",
-    "versionCode": 10,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.10/RobotHpEmon.apk",
-    "sha256": "0e624eaf5c53702a34442381343acdb3c491a0d62a2182cc59a2f3bab1e4343f",
-    "catatan": "Pembaruan otomatis diperbaiki: manifest lewat API GitHub (cache 60 detik) dan cek ulang otomatis tiap 70 detik, pop up pembaruan tampil tanpa membuka ulang aplikasi."
+    "versi": "0.11",
+    "versionCode": 11,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.11/RobotHpEmon.apk",
+    "sha256": "cee4bf9c941d28c9e5258185415eec4f138287e4871e5bd5a6a8a062a828756f",
+    "catatan": "Streaming lagu diperbaiki: potongan Range 256 KB seperti Alfia/Parekoy, tidak lagi ditolak YouTube 403."
   },
   "bahan": {
     "jni_arm64-v8a": {

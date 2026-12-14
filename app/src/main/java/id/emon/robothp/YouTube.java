@@ -127,7 +127,12 @@ public class YouTube {
 
     // Cek URL benar-benar bisa diputar (pola netfix Alfia _plays):
     // potongan awal DAN potongan tengah harus dijawab, bukan cuma awal.
-    private static boolean bisaDiputar(String url, String ua, long panjang) {
+    // v0.11: probe memakai potongan 256 KB (ukuran potongan streaming/
+    // unduh sebenarnya), bukan 1 KB — probe 1 KB lolos padahal potongan
+    // 1 MB ditolak 403 (laporan Emon 15 Des 2026). Kembalikan ukuran
+    // total file dari Content-Range (0 kalau tidak diketahui), -1 gagal.
+    private static long bisaDiputar(String url, String ua, long panjang) {
+        long total = panjang;
         long[] awal = {0L, 2097152L};
         for (long a : awal) {
             if (a > 0 && panjang > 0 && panjang <= a + 1024) continue;
@@ -135,8 +140,16 @@ public class YouTube {
                 HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
                 con.setConnectTimeout(15000); con.setReadTimeout(20000);
                 con.setRequestProperty("User-Agent", ua);
-                con.setRequestProperty("Range", "bytes=" + a + "-" + (a + 1023));
+                con.setRequestProperty("Range", "bytes=" + a + "-" + (a + 262143));
                 int kode = con.getResponseCode();
+                String cr = con.getHeaderField("Content-Range");
+                if (cr != null && cr.contains("/")) {
+                    try {
+                        long t = Long.parseLong(
+                                cr.substring(cr.indexOf('/') + 1).trim());
+                        if (t > 0) total = t;
+                    } catch (Exception ignored) {}
+                }
                 InputStream in = kode >= 200 && kode < 300
                         ? con.getInputStream() : con.getErrorStream();
                 int baca = 0;
@@ -146,12 +159,12 @@ public class YouTube {
                     in.close();
                 }
                 con.disconnect();
-                if (kode < 200 || kode >= 300 || baca == 0) return false;
+                if (kode < 200 || kode >= 300 || baca == 0) return -1;
             } catch (Exception e) {
-                return false;
+                return -1;
             }
         }
-        return true;
+        return total;
     }
 
     private static JSONObject klien(String nama) throws Exception {
@@ -226,9 +239,11 @@ public class YouTube {
                     long panjang = 0;
                     try { panjang = Long.parseLong(f.optString("contentLength", "0")); }
                     catch (Exception ignored) {}
-                    if (bisaDiputar(f.optString("url"), uaKlien(nama), panjang))
+                    long total = bisaDiputar(f.optString("url"), uaKlien(nama), panjang);
+                    if (total >= 0)
                         return new Stream(judul, f.optString("url"),
-                                uaKlien(nama), "YouTube " + nama, panjang);
+                                uaKlien(nama), "YouTube " + nama,
+                                total > 0 ? total : panjang);
                     sebab.append(nama).append(" itag ").append(f.optInt("itag"))
                             .append(" probe 403; ");
                 }
@@ -273,9 +288,11 @@ public class YouTube {
                     if (!fmt.contains("MP4") && !fmt.contains("M4A")) continue;
                     if (a.optInt("bitrate", 0) > br) { br = a.optInt("bitrate", 0); terbaik = a; }
                 }
-                if (terbaik != null && bisaDiputar(terbaik.optString("url"), "Mozilla/5.0", 0))
+                long totalPiped = terbaik == null ? -1
+                        : bisaDiputar(terbaik.optString("url"), "Mozilla/5.0", 0);
+                if (terbaik != null && totalPiped >= 0)
                     return new Stream(resp.optString("title", videoId),
-                            terbaik.optString("url"), "Mozilla/5.0", "Piped", 0);
+                            terbaik.optString("url"), "Mozilla/5.0", "Piped", totalPiped);
             } catch (Exception e) {
                 sebab.append("Piped: ").append(e.getMessage()).append("; ");
             }
@@ -297,9 +314,11 @@ public class YouTube {
                     catch (Exception ignored) {}
                     if (b > br) { br = b; terbaik = f; }
                 }
-                if (terbaik != null && bisaDiputar(terbaik.optString("url"), "Mozilla/5.0", 0))
+                long totalInv = terbaik == null ? -1
+                        : bisaDiputar(terbaik.optString("url"), "Mozilla/5.0", 0);
+                if (terbaik != null && totalInv >= 0)
                     return new Stream(resp.optString("title", videoId),
-                            terbaik.optString("url"), "Mozilla/5.0", "Invidious", 0);
+                            terbaik.optString("url"), "Mozilla/5.0", "Invidious", totalInv);
             } catch (Exception e) {
                 sebab.append("Invidious: ").append(e.getMessage()).append("; ");
             }
@@ -308,23 +327,25 @@ public class YouTube {
     }
 
     // Unduh audio satu video ke folder (cadangan kalau streaming langsung
-    // gagal): potongan Range 1 MB berurutan, coba ulang, URL segar kalau
-    // kena 403 di tengah. Kembalikan [judul, jalur file].
+    // gagal): potongan Range 256 KB berurutan (v0.11; potongan 1 MB
+    // ditolak 403), kalau kena 403 potongannya dikecilkan separuh
+    // (128 -> 64 KB) dulu sebelum URL disegarkan. Kembalikan [judul, file].
     public static String[] unduh(String videoId, File folder) throws Exception {
         Stream stream = ambilStream(videoId);
         if (!folder.exists()) folder.mkdirs();
         File tujuan = new File(folder, videoId + ".m4a");
         long posisi = 0;
+        long potongan = 262144L;
         int segarkan = 0;
         FileOutputStream out = new FileOutputStream(tujuan);
         try {
             while (stream.panjang <= 0 || posisi < stream.panjang) {
-                long akhir = posisi + 1048575L;
-                if (stream.panjang > 0) akhir = Math.min(akhir, stream.panjang - 1);
                 int coba = 0;
                 boolean beres = false;
                 while (!beres) {
                     coba++;
+                    long akhir = posisi + potongan - 1;
+                    if (stream.panjang > 0) akhir = Math.min(akhir, stream.panjang - 1);
                     try {
                         HttpURLConnection con = (HttpURLConnection)
                                 new URL(stream.url).openConnection();
@@ -332,9 +353,15 @@ public class YouTube {
                         con.setRequestProperty("User-Agent", stream.ua);
                         con.setRequestProperty("Range", "bytes=" + posisi + "-" + akhir);
                         int kode = con.getResponseCode();
+                        if (kode == 403 && potongan > 65536L) {
+                            con.disconnect();
+                            potongan /= 2;
+                            continue;
+                        }
                         if (kode == 403 && segarkan < 2) {
                             segarkan++;
                             stream = ambilStream(videoId);
+                            potongan = 262144L;
                             continue;
                         }
                         if (kode < 200 || kode >= 300)
