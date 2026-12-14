@@ -1,12 +1,12 @@
 {
-  "versi": "0.7",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.7. Perbaikan pembaruan otomatis: manifest anti-cache (dulu cache CDN 300 detik membuat aplikasi mengira sudah versi terbaru), cek ulang tiap kembali ke aplikasi, kegagalan pembaruan tampil pop up salin, status tidak ditimpa. Termasuk perbaikan impor .tt v0.6.",
+  "versi": "0.8",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.8. Streaming langsung pola Alfia/Parekoy: lagu bunyi dari internet tanpa menunggu unduhan selesai. Perbaikan 403: URL audio dicek Range awal+tengah sebelum dipakai (unduh polos tanpa Range ditolak googlevideo HTTP 403), klien ANDROID/IOS/ANDROID_VR dicoba berurutan, cadangan front-end Piped/Invidious, hasil pencarian berikutnya dicoba kalau yang pertama ditolak, cadangan unduh potongan Range 1 MB.",
   "apk": {
-    "versi": "0.7",
-    "versionCode": 7,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.7/RobotHpEmon.apk",
-    "sha256": "04b9eac9baa0967a66c8909337a5e5a2840392efe4ff5552ab3f84942f5f45a0",
-    "catatan": "Pembaruan otomatis diperbaiki (anti-cache, cek ulang saat kembali ke aplikasi, pop up gagal pembaruan) + perbaikan impor .tt."
+    "versi": "0.8",
+    "versionCode": 8,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.8/RobotHpEmon.apk",
+    "sha256": "a84be941b07a3fcb56bc28e9310525ec1caaec333d3e972ec540852f31a1ccb7",
+    "catatan": "Streaming langsung Alfia/Parekoy + perbaikan YouTube 403 (probe Range, multi-klien, front-end cadangan)."
   },
   "bahan": {
     "jni_arm64-v8a": {

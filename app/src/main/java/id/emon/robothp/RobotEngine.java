@@ -309,34 +309,78 @@ public class RobotEngine {
         jeda = false;
         File folder = new File(ctx.getCacheDir(), "lagu");
         if (!folder.exists()) folder.mkdirs();
-        log((autoplay ? "Autoplay: " : "Mengunduh: ") + query);
-        String videoId = YouTube.videoIdDariLink(query);
-        if (videoId == null) {
-            java.util.List<YouTube.Hasil> hasil = YouTube.cari(query);
+        log((autoplay ? "Autoplay: " : "Mencari: ") + query);
+        List<String> calon = new ArrayList<String>();
+        String dariLink = YouTube.videoIdDariLink(query);
+        if (dariLink != null) {
+            calon.add(dariLink);
+        } else {
+            List<YouTube.Hasil> hasil = YouTube.cari(query);
             if (hasil.isEmpty()) throw new Exception("Lagu tidak ketemu: " + query);
-            YouTube.Hasil pilih = hasil.get(0);
-            if (autoplay) for (YouTube.Hasil h : hasil)
-                if (!h.videoId.equals(videoIdTerakhir)) { pilih = h; break; }
-            videoId = pilih.videoId;
+            for (YouTube.Hasil h : hasil) {
+                if (autoplay && h.videoId.equals(videoIdTerakhir)) continue;
+                calon.add(h.videoId);
+                if (calon.size() >= 5) break;
+            }
+            if (calon.isEmpty()) calon.add(hasil.get(0).videoId);
         }
-        String[] unduhan = YouTube.unduh(videoId, folder);
-        String judul = unduhan[0];
-        File berkas = new File(unduhan[1]);
-        videoIdTerakhir = videoId;
-        laguSekarang = judul;
-        log("Memutar: " + judul);
-        try {
-            putarFile(berkas);
-        } finally {
-            laguSekarang = "";
-            try { berkas.delete(); } catch (Exception ignored) {}
+        // Streaming langsung pola Alfia/Parekoy: lagu bunyi dari internet
+        // tanpa menunggu unduhan selesai. Kalau hasil pertama ditolak
+        // YouTube (403/login), coba hasil berikutnya, jangan langsung mati.
+        Exception gagalTerakhir = null;
+        for (String videoId : calon) {
+            if (!jalan || berhentiLagu) return;
+            try {
+                YouTube.Stream stream = YouTube.ambilStream(videoId);
+                videoIdTerakhir = videoId;
+                laguSekarang = stream.judul;
+                log("Streaming langsung: " + stream.judul
+                        + " (" + stream.sumber + ")");
+                try {
+                    putarStream(stream);
+                } catch (Exception eStream) {
+                    if (frameTerakhir > 200000L) throw eStream; // sudah bunyi >5 dtk
+                    log("Streaming langsung gagal (" + eStream.getMessage()
+                            + "), coba unduh potongan Range...");
+                    String[] unduhan = YouTube.unduh(videoId, folder);
+                    laguSekarang = unduhan[0];
+                    log("Memutar unduhan: " + unduhan[0]);
+                    File berkas = new File(unduhan[1]);
+                    try { putarFile(berkas); }
+                    finally { try { berkas.delete(); } catch (Exception ignored) {} }
+                }
+                laguSekarang = "";
+                return;
+            } catch (Exception e) {
+                gagalTerakhir = e;
+                laguSekarang = "";
+                log("Calon " + videoId + " gagal: " + e.getMessage());
+            }
         }
+        throw gagalTerakhir != null ? gagalTerakhir
+                : new Exception("Semua calon lagu gagal diputar.");
     }
 
-    // Decode audio pakai decoder HP, kirim PCM ke channel 20ms per blok.
+    private volatile long frameTerakhir = 0;
+
+    // Streaming langsung: decoder HP membaca URL audio dari internet.
+    private void putarStream(YouTube.Stream stream) throws Exception {
+        MediaExtractor ex = new MediaExtractor();
+        java.util.Map<String, String> header = new java.util.HashMap<String, String>();
+        header.put("User-Agent", stream.ua);
+        ex.setDataSource(stream.url, header);
+        putarExtractor(ex);
+    }
+
     private void putarFile(File berkas) throws Exception {
         MediaExtractor ex = new MediaExtractor();
         ex.setDataSource(berkas.getAbsolutePath());
+        putarExtractor(ex);
+    }
+
+    // Decode audio pakai decoder HP, kirim PCM ke channel 20ms per blok.
+    private void putarExtractor(MediaExtractor ex) throws Exception {
+        frameTerakhir = 0;
         int trek = -1;
         MediaFormat format = null;
         for (int i = 0; i < ex.getTrackCount(); i++) {
@@ -408,6 +452,7 @@ public class RobotEngine {
                             posisi += blokBytes;
                             kirimBlok(blok, blokFrames, channels, sampleRate);
                             frameTerkirim += blokFrames;
+                            frameTerakhir = frameTerkirim;
                             // Jaga tempo realtime.
                             long targetNs = mulaiNs + frameTerkirim * 1000000000L / sampleRate;
                             long tungguMs = (targetNs - System.nanoTime()) / 1000000L;
