@@ -257,11 +257,13 @@ public class RobotEngine {
                     + "v <0-200> - volume\n"
                     + "h - bantuan ini");
         } else if (bawah.startsWith("pp ")) {
+            pemintaTerakhir = dari;
             antrean.clear();
             berhentiLagu = true;
             antrean.offer(teks.substring(3).trim());
             kirimPesan(dari, "Siap, langsung putar: " + teks.substring(3).trim());
         } else if (bawah.startsWith("p ")) {
+            pemintaTerakhir = dari;
             String q = teks.substring(2).trim();
             antrean.offer(q);
             kirimPesan(dari, antrean.size() <= 1 && laguSekarang.isEmpty()
@@ -304,7 +306,10 @@ public class RobotEngine {
                     kirimPesan(dari, sb.toString());
                 } catch (Exception e) {
                     kirimPesan(dari, "Cari gagal: " + e.getMessage());
-                    Gagal.simpan(ctx, "mencari lagu \"" + q + "\"", e, "Robot: " + nama);
+                    // Log gagal musik WAJIB tampil pop up salin kegagalan.
+                    RobotService.catatGagal(Gagal.simpan(ctx,
+                            "mencari lagu \"" + q + "\" di robot " + nama, e,
+                            "Robot: " + nama + ", pencarian: " + q));
                 }
             }}).start();
         }
@@ -325,12 +330,21 @@ public class RobotEngine {
                 }
             } catch (Throwable e) {
                 log("Putar gagal: " + e.getMessage());
-                Gagal.simpan(ctx, "memutar lagu di robot " + nama, e, "");
+                // Log gagal putar musik WAJIB: pop up salin kegagalan tampil
+                // (dulu cuma disimpan diam-diam, tidak pernah muncul) dan
+                // peminta lagu dikabari sebabnya lewat pesan pribadi.
+                RobotService.catatGagal(Gagal.simpan(ctx,
+                        "memutar lagu di robot " + nama, e,
+                        "Robot: " + nama + ", permintaan lagu: " + query));
+                if (pemintaTerakhir > 0)
+                    kirimPesan(pemintaTerakhir,
+                            "Putar gagal: " + e.getMessage());
             }
         }
     }
 
     private String videoIdTerakhir = "";
+    private volatile int pemintaTerakhir = 0;
 
     private void putarSatu(String query, boolean autoplay) throws Exception {
         berhentiLagu = false;
