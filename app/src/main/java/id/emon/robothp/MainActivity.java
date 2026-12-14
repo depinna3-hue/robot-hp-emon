@@ -1,0 +1,457 @@
+package id.emon.robothp;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public class MainActivity extends Activity {
+    private JSONObject root;
+    private int dipilih = 0;
+    private LinearLayout layar;
+    private TextView status;
+    private final Map<String, EditText> kolom = new LinkedHashMap<String, EditText>();
+    private final Map<String, CheckBox> centang = new LinkedHashMap<String, CheckBox>();
+    private static final int REQ_IMPOR = 41;
+
+    // key, label, jenis: t=teks n=angka p=sandi
+    private static final String[][] KOLOM_ROBOT = {
+        {"nama", "Nama robot", "t"},
+        {"host", "Alamat server TeamTalk (host)", "t"},
+        {"tcpport", "Port TCP", "n"},
+        {"udpport", "Port UDP", "n"},
+        {"username", "Username akun robot", "t"},
+        {"password", "Kata sandi akun robot", "p"},
+        {"nickname", "Nickname robot di server", "t"},
+        {"status", "Status robot", "t"},
+        {"channel", "Channel tujuan, contoh /gudang bot/", "t"},
+        {"chanpasswd", "Kata sandi channel (kosongkan bila tidak ada)", "p"},
+        {"admins", "Admin robot, pisahkan koma, contoh maca", "t"},
+        {"volume", "Volume 0 sampai 200, 100 normal", "n"},
+        {"autoplay_mode", "Mode autoplay: mix atau artist", "t"},
+        {"sumber", "Sumber lagu: yt atau ytm", "t"},
+        {"welcome", "Pesan sambutan, {name} untuk nama orang", "t"},
+        {"filter_kata", "Filter kata terlarang, pisahkan koma", "t"},
+        {"cookies_file", "Nama file cookies YouTube (bila ada)", "t"},
+        {"proxy", "Proxy (kosongkan bila tidak pakai)", "t"},
+        {"server_restart_url", "Tautan restart server untuk perintah rss (kosongkan bila tidak ada)", "t"},
+        {"crossfade_detik", "Crossfade antar lagu, detik", "n"},
+        {"tts_bahasa", "Bahasa suara TTS, contoh id-ID", "t"},
+        {"tts_suara", "Nama suara TTS (kosongkan untuk bawaan)", "t"},
+    };
+    private static final String[][] CENTANG_ROBOT = {
+        {"aktif", "Robot ini aktif"},
+        {"autoplay", "Autoplay nyala"},
+        {"hasil_pencarian", "Hasil pencarian bernomor (mati = langsung putar hasil pertama)"},
+        {"kunci_admin_saja", "Kunci: hanya admin yang bisa pakai robot"},
+        {"auto_join", "Gabung otomatis ke channel teramai (aj)"},
+        {"follow", "Ikuti admin pindah channel (fw)"},
+        {"ducking", "Musik mengecil saat ada yang bicara (ducking)"},
+    };
+    private static final String[][] KOLOM_GLOBAL = {
+        {"bahasa", "Bahasa aplikasi: id atau en", "t"},
+        {"server_bahan", "Alamat server bahan unduhan otomatis (manifest)", "t"},
+    };
+    private static final String[][] CENTANG_GLOBAL = {
+        {"mode_gelap", "Mode gelap"},
+        {"update_beta", "Terima update beta"},
+        {"cek_update_otomatis", "Cek update otomatis"},
+        {"autostart", "Mulai otomatis saat HP menyala"},
+        {"abaikan_baterai", "Minta abaikan penghemat baterai"},
+        {"notifikasi", "Notifikasi robot"},
+    };
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        root = Store.load(this);
+        ScrollView gulir = new ScrollView(this);
+        layar = new LinearLayout(this);
+        layar.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        layar.setPadding(pad, pad, pad, pad);
+        gulir.addView(layar);
+        setContentView(gulir);
+        gambar();
+        // Bahan besar (SDK TeamTalk, yt-dlp, Python, mesin) diunduh otomatis
+        // begitu aplikasi dibuka, seperti Alfia. Kemajuan tampil di status.
+        unduhBahanOtomatis();
+    }
+
+    private void unduhBahanOtomatis() {
+        if (Bahan.siap(this)) {
+            if (status != null) status.setText(Bahan.ringkasan(this)
+                    + " Isi profil robot, simpan, lalu tekan Jalankan semua robot aktif.");
+            return;
+        }
+        if (status != null) status.setText("Mengunduh bahan robot otomatis, tunggu ya. "
+                + Bahan.ringkasan(this));
+        new Thread(new Runnable() { public void run() {
+            final boolean ok = Bahan.pastikan(MainActivity.this, new Bahan.Kabar() {
+                public void kabar(final String s) {
+                    runOnUiThread(new Runnable() { public void run() {
+                        if (status != null) status.setText(s);
+                    }});
+                }
+            });
+            runOnUiThread(new Runnable() { public void run() {
+                if (status != null) status.setText(ok
+                        ? "Bahan lengkap, robot siap bunyi. Isi profil robot lalu tekan Jalankan semua robot aktif."
+                        : "Bahan belum lengkap. Cek internet lalu tekan Unduh bahan robot sekarang.");
+            }});
+        }}).start();
+    }
+
+    private TextView judul(String s, float ukuran) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(ukuran);
+        t.setPadding(0, 24, 0, 8);
+        layar.addView(t);
+        return t;
+    }
+    private Button tombol(String s, View.OnClickListener klik) {
+        Button btn = new Button(this);
+        btn.setText(s); btn.setContentDescription(s);
+        btn.setOnClickListener(klik);
+        layar.addView(btn);
+        return btn;
+    }
+    private void pesan(String s) {
+        if (status != null) status.setText(s);
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+        Store.log(this, s);
+    }
+
+    private JSONArray robots() {
+        JSONArray a = root.optJSONArray("robots");
+        if (a == null) { a = new JSONArray(); try { root.put("robots", a); } catch (Exception ignored) {} }
+        return a;
+    }
+    private JSONObject robotDipilih() {
+        JSONArray a = robots();
+        if (a.length() == 0) return null;
+        if (dipilih >= a.length()) dipilih = a.length() - 1;
+        if (dipilih < 0) dipilih = 0;
+        return a.optJSONObject(dipilih);
+    }
+
+    private void gambar() {
+        layar.removeAllViews();
+        kolom.clear(); centang.clear();
+        judul("Robot HP Emon", 24);
+        status = new TextView(this);
+        status.setText(Bahan.ringkasan(this)
+                + " Satu aplikasi bisa menjalankan beberapa robot dari HP ini, semua Android.");
+        layar.addView(status);
+
+        judul("Daftar robot (" + robots().length() + ")", 20);
+        for (int i = 0; i < robots().length(); i++) {
+            JSONObject r = robots().optJSONObject(i);
+            final int idx = i;
+            String nama = r == null ? "Robot" : r.optString("nama", "Robot");
+            boolean aktif = r != null && r.optBoolean("aktif", true);
+            tombol((i == dipilih ? "Dipilih: " : "Pilih: ") + nama + (aktif ? " (aktif)" : " (mati)"),
+                new View.OnClickListener() { public void onClick(View v) { simpanDariLayar(); dipilih = idx; gambar(); } });
+        }
+        tombol("Tambah robot baru", new View.OnClickListener() { public void onClick(View v) {
+            simpanDariLayar();
+            try { robots().put(Store.defaultRobot("Robot " + (robots().length() + 1))); } catch (Exception ignored) {}
+            dipilih = robots().length() - 1; Store.save(MainActivity.this, root); gambar();
+            pesan("Robot baru ditambah. Isi pengaturannya di bawah.");
+        }});
+        tombol("Impor dokumen robot (.tt atau .json)", new View.OnClickListener() { public void onClick(View v) {
+            simpanDariLayar();
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_IMPOR);
+        }});
+        tombol("Hapus robot yang dipilih", new View.OnClickListener() { public void onClick(View v) {
+            if (robots().length() <= 1) { pesan("Minimal satu robot harus ada."); return; }
+            robots().remove(dipilih); dipilih = 0; Store.save(MainActivity.this, root); gambar();
+            pesan("Robot dihapus.");
+        }});
+
+        JSONObject r = robotDipilih();
+        if (r != null) {
+            judul("Pengaturan robot: " + r.optString("nama", "Robot"), 20);
+            for (String[] c : CENTANG_ROBOT) {
+                CheckBox cb = new CheckBox(this);
+                cb.setText(c[1]); cb.setContentDescription(c[1]);
+                cb.setChecked(r.optBoolean(c[0], false));
+                centang.put("r:" + c[0], cb); layar.addView(cb);
+            }
+            for (String[] k : KOLOM_ROBOT) tambahKolom("r:" + k[0], k[1], k[2], String.valueOf(r.opt(k[0]) == null ? "" : r.opt(k[0])));
+        }
+
+        JSONObject g = root.optJSONObject("global");
+        if (g == null) { try { g = Store.defaultGlobal(); root.put("global", g); } catch (Exception ignored) {} }
+        judul("Pengaturan umum aplikasi", 20);
+        for (String[] c : CENTANG_GLOBAL) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(c[1]); cb.setContentDescription(c[1]);
+            cb.setChecked(g != null && g.optBoolean(c[0], false));
+            centang.put("g:" + c[0], cb); layar.addView(cb);
+        }
+        for (String[] k : KOLOM_GLOBAL) tambahKolom("g:" + k[0], k[1], k[2], g == null ? "" : g.optString(k[0], ""));
+
+        tombol("Simpan semua pengaturan", new View.OnClickListener() { public void onClick(View v) {
+            simpanDariLayar(); Store.save(MainActivity.this, root); pesan("Pengaturan disimpan."); gambar();
+        }});
+
+        judul("Bahan otomatis (seperti Alfia)", 20);
+        TextView info = new TextView(this);
+        info.setText("APK ini kecil, mesin robotnya bawaan aplikasi. Bahan besar diunduh otomatis begitu aplikasi dibuka: SDK TeamTalk dari BearWare, yt-dlp dari GitHub, Python dari Maven Central, dan mesin tambahan dari GitHub Emon. Kemajuan unduhan tampil persennya di status atas. Semua file dicek SHA-256 dan dibongkar otomatis. " + Bahan.ringkasan(this));
+        layar.addView(info);
+        tombol("Unduh bahan robot sekarang", new View.OnClickListener() { public void onClick(View v) {
+            unduhBahanOtomatis();
+            pesan("Mengunduh bahan robot, kemajuan tampil di status atas.");
+        }});
+        tombol("Lihat bahan yang sudah terunduh", new View.OnClickListener() { public void onClick(View v) {
+            status.setText(Bahan.ringkasan(MainActivity.this)
+                    + " Folder bahan: " + Bahan.dir(MainActivity.this).getAbsolutePath());
+        }});
+
+        judul("Jalankan robot dari HP", 20);
+        tombol("Jalankan semua robot aktif", new View.OnClickListener() { public void onClick(View v) {
+            simpanDariLayar(); Store.save(MainActivity.this, root);
+            Intent i = new Intent(MainActivity.this, RobotService.class);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            pesan("Robot dijalankan di latar. Lihat log untuk hasil sambungan tiap robot.");
+        }});
+        tombol("Stop semua robot", new View.OnClickListener() { public void onClick(View v) {
+            stopService(new Intent(MainActivity.this, RobotService.class));
+            pesan("Robot dihentikan.");
+        }});
+        tombol("Minta izin abaikan penghemat baterai", new View.OnClickListener() { public void onClick(View v) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } catch (Exception e) { pesan("Tidak bisa buka pengaturan baterai: " + e.getMessage()); }
+        }});
+        tombol("Lihat log", new View.OnClickListener() { public void onClick(View v) {
+            status.setText(Store.readLog(MainActivity.this));
+        }});
+        tombol("Hapus log", new View.OnClickListener() { public void onClick(View v) {
+            Store.logFile(MainActivity.this).delete(); status.setText("Log dihapus.");
+        }});
+
+        judul("Cara pakai robot", 20);
+        TextView catatan = new TextView(this);
+        catatan.setText("Isi host, username, kata sandi, nickname, dan channel tiap robot, simpan, lalu tekan Jalankan semua robot aktif. Robot login sendiri dan masuk channel. Orang kirim pesan pribadi ke robot: h untuk bantuan, p judul lagu untuk memutar, s berhenti, n berikutnya, v 120 volume. Aplikasi tetap jalan saat layar mati selama tidak ditutup paksa.");
+        layar.addView(catatan);
+    }
+
+    private void tambahKolom(String key, String label, String jenis, String nilai) {
+        TextView t = new TextView(this); t.setText(label); layar.addView(t);
+        EditText e = new EditText(this);
+        e.setHint(label); e.setContentDescription(label);
+        e.setText(nilai == null || "null".equals(nilai) ? "" : nilai);
+        if ("n".equals(jenis)) e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        else if ("p".equals(jenis)) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        else e.setInputType(InputType.TYPE_CLASS_TEXT);
+        e.setSingleLine(true);
+        kolom.put(key, e); layar.addView(e);
+    }
+
+    private void simpanDariLayar() {
+        try {
+            JSONObject r = robotDipilih();
+            if (r != null) {
+                for (String[] c : CENTANG_ROBOT) {
+                    CheckBox cb = centang.get("r:" + c[0]);
+                    if (cb != null) r.put(c[0], cb.isChecked());
+                }
+                for (String[] k : KOLOM_ROBOT) {
+                    EditText e = kolom.get("r:" + k[0]);
+                    if (e == null) continue;
+                    String v = e.getText().toString().trim();
+                    if ("n".equals(k[2])) { try { r.put(k[0], Integer.parseInt(v)); } catch (Exception ex) { r.put(k[0], 0); } }
+                    else r.put(k[0], v);
+                }
+            }
+            JSONObject g = root.optJSONObject("global");
+            if (g != null) {
+                for (String[] c : CENTANG_GLOBAL) {
+                    CheckBox cb = centang.get("g:" + c[0]);
+                    if (cb != null) g.put(c[0], cb.isChecked());
+                }
+                for (String[] k : KOLOM_GLOBAL) {
+                    EditText e = kolom.get("g:" + k[0]);
+                    if (e != null) g.put(k[0], e.getText().toString().trim());
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private File folderBahan() {
+        File d = new File(getExternalFilesDir(null), "bahan");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    private void unduh(final String url, final String namaFile) {
+        pesan("Mengunduh " + namaFile + " ...");
+        new Thread(new Runnable() { public void run() {
+            try {
+                HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+                con.setConnectTimeout(20000); con.setReadTimeout(60000);
+                con.setRequestProperty("User-Agent", "RobotHpEmon/0.1");
+                int kode = con.getResponseCode();
+                if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode);
+                long total = con.getContentLengthLong();
+                File tujuan = new File(folderBahan(), namaFile);
+                InputStream in = con.getInputStream();
+                FileOutputStream out = new FileOutputStream(tujuan);
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                byte[] buf = new byte[65536]; long dapat = 0; int n; int persenLama = -1;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n); md.update(buf, 0, n); dapat += n;
+                    if (total > 0) {
+                        final int persen = (int) (dapat * 100 / total);
+                        if (persen != persenLama && persen % 10 == 0) {
+                            persenLama = persen;
+                            runOnUiThread(new Runnable() { public void run() {
+                                if (status != null) status.setText("Mengunduh " + namaFile + ": " + persen + " persen");
+                            }});
+                        }
+                    }
+                }
+                in.close(); out.close();
+                StringBuilder hex = new StringBuilder();
+                for (byte bb : md.digest()) hex.append(String.format("%02x", bb));
+                String msg = "Selesai unduh " + namaFile + " (" + (dapat / 1024) + " KB) SHA-256 " + hex;
+                if (namaFile.endsWith(".zip")) msg += ". " + bongkarZip(tujuan);
+                if (namaFile.endsWith(".7z")) msg += ". File 7z SDK tersimpan; pembongkar 7z masuk tahap berikutnya.";
+                final String akhir = msg;
+                runOnUiThread(new Runnable() { public void run() { pesan(akhir); } });
+            } catch (final Exception e) {
+                runOnUiThread(new Runnable() { public void run() {
+                    pesan("Gagal unduh " + namaFile + ": " + e.getMessage());
+                }});
+            }
+        }}).start();
+    }
+
+    private String bongkarZip(File zip) {
+        int jumlah = 0;
+        try {
+            ZipInputStream zin = new ZipInputStream(new java.io.FileInputStream(zip));
+            ZipEntry en;
+            while ((en = zin.getNextEntry()) != null) {
+                if (en.isDirectory()) continue;
+                String nama = new File(en.getName()).getName();
+                File out = new File(folderBahan(), nama);
+                FileOutputStream fos = new FileOutputStream(out);
+                byte[] buf = new byte[65536]; int n;
+                while ((n = zin.read(buf)) > 0) fos.write(buf, 0, n);
+                fos.close(); jumlah++;
+            }
+            zin.close();
+            return "Zip dibongkar: " + jumlah + " file.";
+        } catch (Exception e) { return "Zip gagal dibongkar: " + e.getMessage(); }
+    }
+
+    @Override protected void onActivityResult(int req, int hasil, Intent data) {
+        super.onActivityResult(req, hasil, data);
+        if (req != REQ_IMPOR || hasil != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            InputStream in = getContentResolver().openInputStream(data.getData());
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[65536]; int n;
+            while (in != null && (n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            if (in != null) in.close();
+            String isi = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            List<JSONObject> baru = imporIsi(isi);
+            if (baru.isEmpty()) { pesan("Dokumen tidak dikenali. Pakai file .tt TeamTalk atau .json profil robot."); return; }
+            for (JSONObject r : baru) robots().put(r);
+            dipilih = robots().length() - 1;
+            Store.save(this, root); gambar();
+            pesan("Impor berhasil: " + baru.size() + " robot ditambah. Total robot sekarang " + robots().length() + ".");
+        } catch (Exception e) {
+            pesan("Impor gagal: " + e.getMessage());
+        }
+    }
+
+    private List<JSONObject> imporIsi(String isi) throws Exception {
+        List<JSONObject> hasil = new ArrayList<JSONObject>();
+        String t = isi.trim();
+        if (t.startsWith("{") || t.startsWith("[")) {
+            if (t.startsWith("[")) {
+                JSONArray a = new JSONArray(t);
+                for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) hasil.add(lengkapi(a.optJSONObject(i)));
+            } else {
+                JSONObject o = new JSONObject(t);
+                JSONArray a = o.optJSONArray("robots");
+                if (a != null) for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) hasil.add(lengkapi(a.optJSONObject(i)));
+                else hasil.add(lengkapi(o));
+            }
+            return hasil;
+        }
+        // File .tt TeamTalk (XML)
+        if (t.contains("<teamtalk") || t.contains("<host>") || t.contains("<hostname>")) {
+            JSONObject r = Store.defaultRobot("Robot impor");
+            r.put("nama", ambilTag(t, "name", "Robot impor"));
+            String host = ambilTag(t, "host", "");
+            if (host.isEmpty()) host = ambilTag(t, "hostname", "");
+            r.put("host", host);
+            r.put("tcpport", angkaTag(t, "tcpport", 10333));
+            r.put("udpport", angkaTag(t, "udpport", r.optInt("tcpport", 10333)));
+            r.put("username", ambilTag(t, "username", ""));
+            r.put("password", ambilTag(t, "password", ""));
+            String nick = ambilTag(t, "nickname", "");
+            if (!nick.isEmpty()) r.put("nickname", nick);
+            String ch = ambilTag(t, "channel", "");
+            if (!ch.isEmpty()) r.put("channel", ch);
+            r.put("chanpasswd", ambilTag(t, "chanpassword", ambilTag(t, "channelpassword", "")));
+            hasil.add(r);
+        }
+        return hasil;
+    }
+
+    private JSONObject lengkapi(JSONObject masuk) throws Exception {
+        JSONObject r = Store.defaultRobot(masuk.optString("nama", masuk.optString("name", "Robot impor")));
+        java.util.Iterator<String> kunci = masuk.keys();
+        while (kunci.hasNext()) { String k = kunci.next(); r.put(k, masuk.opt(k)); }
+        if (!r.has("host") || r.optString("host").isEmpty()) r.put("host", masuk.optString("hostname", ""));
+        return r;
+    }
+    private String ambilTag(String xml, String tag, String bawaan) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("<" + tag + ">(.*?)</" + tag + ">", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(xml);
+        return m.find() ? m.group(1).trim() : bawaan;
+    }
+    private int angkaTag(String xml, String tag, int bawaan) {
+        try { return Integer.parseInt(ambilTag(xml, tag, String.valueOf(bawaan)).trim()); }
+        catch (Exception e) { return bawaan; }
+    }
+}

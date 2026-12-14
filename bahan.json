@@ -1,0 +1,14 @@
+{
+  "versi": "0.2",
+  "keterangan": "Daftar bahan Robot HP Emon. Aplikasi mengunduh otomatis saat dibuka, kemajuan tampil persennya. Bahan resmi dari sumber aslinya, bahan buatan kita dari GitHub Emon. Semua dicek SHA-256.",
+  "bahan": {
+    "sdk": {"url": "https://bearware.dk/teamtalksdk/v5.23a/tt5sdk_v5.23a_android.7z", "sha256": ""},
+    "ytdlp": {"url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp", "sha256": "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf"},
+    "python_stdlib": {"url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-stdlib.zip", "sha256": "860d5684cfb30cb4b7ff71dd3ba3f9b352e7a91a7329552e1be7ca87a4ae4cf5"},
+    "python_arm64-v8a": {"url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-arm64-v8a.zip", "sha256": "399b58d04898f2c7d5f0044e141bdf3818552e538e5f36d06d7fe0bebc298582"},
+    "python_armeabi-v7a": {"url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-armeabi-v7a.zip", "sha256": "7516b90fcb8a5a2df70e5f9899aab7e63fa43efa0455c3ba7b846ae54d70ee2c"},
+    "python_x86_64": {"url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-x86_64.zip", "sha256": "a479a9c74ca9e900f30b6089ffd23a10d74fe7a9f427d967bceddf8f3fe206f1"},
+    "python_x86": {"url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-x86.zip", "sha256": "03cc81afd7b7b8063249c871d62c1a26b1776aee3783e7c1cd914ed3b4c1d67c"},
+    "emon": {"url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.2/bahan-emon.zip", "sha256": "07b0e1d1924892a9d390649be315df42c6ea13be373c59b69c28c34129b976d6"}
+  }
+}
