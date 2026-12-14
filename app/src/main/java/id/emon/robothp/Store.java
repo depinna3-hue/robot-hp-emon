@@ -21,7 +21,9 @@ public class Store {
                 int n = in.read(b); in.close();
                 if (n > 0) {
                     JSONObject root = new JSONObject(new String(b, 0, n, StandardCharsets.UTF_8));
-                    if (perbaikiProfilRusak(root)) save(c, root);
+                    boolean berubah = perbaikiProfilRusak(root);
+                    berubah = hapusServerBawaanKosong(root) || berubah;
+                    if (berubah) save(c, root);
                     return root;
                 }
             }
@@ -29,11 +31,40 @@ public class Store {
         JSONObject root = new JSONObject();
         try {
             root.put("global", defaultGlobal());
-            JSONArray robots = new JSONArray();
-            robots.put(defaultRobot("Istana Immortal"));
-            root.put("robots", robots);
+            // Tidak ada server bawaan: daftar server mulai kosong. Robot
+            // ditambah lewat impor dokumen .tt/.json atau tombol Tambah
+            // robot baru, jadi tidak ada profil kosong tanpa akun yang
+            // gagal login (keluhan Emon 15 Des 2026).
+            root.put("robots", new JSONArray());
         } catch (Exception ignored) {}
         return root;
+    }
+
+    // Buang profil server bawaan lama ("Istana Immortal" alamat terisi tapi
+    // username + kata sandi kosong) dari pemasangan yang sudah ada, sekali
+    // jalan saat aplikasi dibuka. Hanya profil yang persis bawaan kosong
+    // yang dihapus; robot hasil impor atau yang akunnya sudah diisi aman.
+    public static boolean hapusServerBawaanKosong(JSONObject root) {
+        boolean berubah = false;
+        try {
+            JSONArray robots = root.optJSONArray("robots");
+            if (robots == null) return false;
+            for (int i = robots.length() - 1; i >= 0; i--) {
+                JSONObject r = robots.optJSONObject(i);
+                if (r == null) continue;
+                boolean bawaanKosong =
+                        "Istana Immortal".equals(r.optString("nama", "").trim())
+                        && "tt5.angelsclan.net".equals(r.optString("host", "").trim())
+                        && r.optInt("tcpport", 0) == 60638
+                        && r.optInt("udpport", 0) == 60638
+                        && r.optString("username", "").trim().isEmpty()
+                        && r.optString("password", "").trim().isEmpty()
+                        && "Robot HP".equals(r.optString("nickname", "").trim())
+                        && "/gudang bot/".equals(r.optString("channel", "").trim());
+                if (bawaanKosong) { robots.remove(i); berubah = true; }
+            }
+        } catch (Exception ignored) {}
+        return berubah;
     }
 
     // Profil hasil impor .tt versi lama (v0.5 ke bawah) host-nya berisi XML
@@ -105,9 +136,11 @@ public class Store {
         JSONObject r = new JSONObject();
         r.put("aktif", true);
         r.put("nama", nama);
-        r.put("host", "tt5.angelsclan.net");
-        r.put("tcpport", 60638);
-        r.put("udpport", 60638);
+        // Templat robot baru tidak menanam alamat server apa pun: host
+        // diisi dari impor dokumen atau diketik sendiri di pengaturan.
+        r.put("host", "");
+        r.put("tcpport", 10333);
+        r.put("udpport", 10333);
         r.put("username", "");
         r.put("password", "");
         r.put("nickname", "Robot HP");

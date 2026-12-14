@@ -212,7 +212,7 @@ public class MainActivity extends Activity {
                 else {
                     Store.log(MainActivity.this, pesanTeks);
                     if (status != null) status.setText(pesanTeks
-                            + " Ketuk dua kali nama server untuk menghubungkan.");
+                            + " Impor dokumen robot atau tambah robot baru, lalu ketuk dua kali nama server untuk menghubungkan.");
                 }
             }}); }
             public void gagal(final String laporan) { diLayar(new Runnable() { public void run() {
@@ -343,7 +343,7 @@ public class MainActivity extends Activity {
     private void unduhBahanOtomatis() {
         if (Bahan.siap(this)) {
             if (status != null) status.setText(Bahan.ringkasan(this)
-                    + " Ketuk dua kali nama server untuk menghubungkan.");
+                    + " Impor dokumen robot atau tambah robot baru, lalu ketuk dua kali nama server untuk menghubungkan.");
             return;
         }
         persenDiumumkan = -1;
@@ -422,8 +422,11 @@ public class MainActivity extends Activity {
 
         judul("Daftar server (" + robots().length() + ")", 20);
         TextView petunjuk = new TextView(this);
-        petunjuk.setText("Ketuk dua kali nama server untuk menghubungkan robotnya, "
-                + "ketuk dua kali lagi untuk memutus sambungan, seperti Alfia dan Parekoy.");
+        petunjuk.setText(robots().length() == 0
+                ? "Belum ada server. Impor dokumen robot (.tt atau .json) di bawah, "
+                  + "atau ketuk Tambah robot baru lalu isi alamat server dan akun robotnya."
+                : "Ketuk dua kali nama server untuk menghubungkan robotnya, "
+                  + "ketuk dua kali lagi untuk memutus sambungan, seperti Alfia dan Parekoy.");
         layar.addView(petunjuk);
         tombolServer.clear();
         for (int i = 0; i < robots().length(); i++) {
@@ -463,9 +466,11 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_IMPOR);
         }});
         tombol("Hapus robot yang dipilih", new View.OnClickListener() { public void onClick(View v) {
-            if (robots().length() <= 1) { pesan("Minimal satu robot harus ada."); return; }
+            if (robots().length() == 0) { pesan("Belum ada robot yang bisa dihapus."); return; }
             robots().remove(dipilih); dipilih = 0; Store.save(MainActivity.this, root); gambar();
-            pesan("Robot dihapus.");
+            pesan(robots().length() == 0
+                    ? "Robot dihapus. Daftar server sekarang kosong, impor dokumen robot untuk menambah."
+                    : "Robot dihapus.");
         }});
 
         JSONObject r = robotDipilih();
@@ -538,7 +543,7 @@ public class MainActivity extends Activity {
 
         judul("Cara pakai robot", 20);
         TextView catatan = new TextView(this);
-        catatan.setText("Server bawaan Istana Immortal sudah terisi alamatnya, tinggal isi username dan kata sandi akun robot di pengaturan, simpan, lalu ketuk dua kali nama server di daftar atas untuk menghubungkan, ketuk dua kali lagi untuk memutus. Orang kirim pesan pribadi ke robot: h untuk bantuan, p judul lagu untuk memutar, s berhenti, n berikutnya, v 120 volume. Aplikasi tetap jalan saat layar mati selama tidak ditutup paksa.");
+        catatan.setText("Tidak ada server bawaan, daftar server mulai kosong. Impor dokumen robot (.tt atau .json) atau ketuk Tambah robot baru lalu isi alamat server, username, dan kata sandi akun robot di pengaturan, simpan, lalu ketuk dua kali nama server di daftar atas untuk menghubungkan, ketuk dua kali lagi untuk memutus. Orang kirim pesan pribadi ke robot: h untuk bantuan, p judul lagu untuk memutar, s berhenti, n berikutnya, v 120 volume. Aplikasi tetap jalan saat layar mati selama tidak ditutup paksa.");
         layar.addView(catatan);
     }
 

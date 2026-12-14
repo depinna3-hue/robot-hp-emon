@@ -1,12 +1,12 @@
 {
-  "versi": "0.8",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.8. Streaming langsung pola Alfia/Parekoy: lagu bunyi dari internet tanpa menunggu unduhan selesai. Perbaikan 403: URL audio dicek Range awal+tengah sebelum dipakai (unduh polos tanpa Range ditolak googlevideo HTTP 403), klien ANDROID/IOS/ANDROID_VR dicoba berurutan, cadangan front-end Piped/Invidious, hasil pencarian berikutnya dicoba kalau yang pertama ditolak, cadangan unduh potongan Range 1 MB.",
+  "versi": "0.9",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.9. Server bawaan kosong dihapus: daftar server mulai kosong, profil bawaan lama (Istana Immortal tanpa username/kata sandi) dibuang otomatis saat aplikasi dibuka, robot ditambah lewat impor dokumen .tt/.json atau Tambah robot baru. Streaming langsung pola Alfia/Parekoy tetap.",
   "apk": {
-    "versi": "0.8",
-    "versionCode": 8,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.8/RobotHpEmon.apk",
-    "sha256": "a84be941b07a3fcb56bc28e9310525ec1caaec333d3e972ec540852f31a1ccb7",
-    "catatan": "Streaming langsung Alfia/Parekoy + perbaikan YouTube 403 (probe Range, multi-klien, front-end cadangan)."
+    "versi": "0.9",
+    "versionCode": 9,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.9/RobotHpEmon.apk",
+    "sha256": "70c09fa093f08756d6845c1e962eaff831721b6bd8870a6d469012b92c0633f3",
+    "catatan": "Server bawaan kosong dihapus, daftar server mulai kosong, impor dokumen untuk menambah robot."
   },
   "bahan": {
     "jni_arm64-v8a": {

@@ -20,8 +20,10 @@ robot, impor dokumen `.tt` / `.json`, tambah robot baru, semua Android
   (sekali per sesi nyala robot), tidak diam-diam mencoba lagi.
 
 - Layar utama daftar server seperti Alfia/Parekoy: ketuk dua kali nama
-  server (misalnya Istana Immortal, alamatnya sudah terisi) untuk
-  menghubungkan robotnya, ketuk dua kali lagi untuk memutus sambungan.
+  server untuk menghubungkan robotnya, ketuk dua kali lagi untuk memutus
+  sambungan. Tidak ada server bawaan: daftar mulai kosong, robot ditambah
+  lewat impor dokumen `.tt`/`.json` atau tombol Tambah robot baru (v0.9;
+  profil bawaan kosong lama dibuang otomatis saat aplikasi dibuka).
 - Izin penyimpanan/notifikasi diminta otomatis begitu aplikasi dibuka,
   lalu bahan diunduh otomatis tanpa klik manual.
 - Mesin YouTube Java murni bawaan aplikasi, TANPA Python/yt-dlp besar:
