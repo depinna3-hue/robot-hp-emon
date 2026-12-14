@@ -82,7 +82,38 @@ public class Bahan {
     }
 
     // Unduh + pasang semua bahan yang belum ada. Aman dipanggil berulang.
+    // Bahan bawaan APK (~5 MB lengkap): yt-dlp, qjs per ABI, ytworker, cacert
+    // diekstrak dari assets, tidak perlu unduh. Yang diunduh otomatis tinggal
+    // SDK TeamTalk + Python, kemajuan tampil persennya.
+    private static void ekstrakBawaan(Context c, Kabar kabar) {
+        try {
+            if (ytdlp(c).length() <= 1000000) salinAsset(c, "yt-dlp", ytdlp(c));
+            if (ytworker(c).length() <= 1000) salinAsset(c, "ytworker.py", ytworker(c));
+            if (cacert(c).length() <= 1000) salinAsset(c, "cacert.pem", cacert(c));
+            if (qjsBin(c).length() <= 100000) salinAsset(c, abi() + "/qjs", qjsBin(c));
+            if (pythonBin(c).length() <= 1000) salinAsset(c, abi() + "/python", pythonBin(c));
+            buatBisaDieksekusi(qjsBin(c));
+            buatBisaDieksekusi(pythonBin(c));
+        } catch (Exception e) {
+            kabar.kabar("Bahan bawaan belum lengkap untuk " + abi() + ", lanjut unduh otomatis.");
+        }
+    }
+
+    private static void salinAsset(Context c, String nama, File ke) throws Exception {
+        File induk = ke.getParentFile();
+        if (induk != null && !induk.exists()) induk.mkdirs();
+        InputStream in = new BufferedInputStream(c.getAssets().open(nama));
+        File tmp = new File(induk, ke.getName() + ".tmp");
+        FileOutputStream out = new FileOutputStream(tmp);
+        byte[] buf = new byte[65536]; int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close(); out.close();
+        if (ke.exists()) ke.delete();
+        if (!tmp.renameTo(ke)) { salin(tmp, ke); tmp.delete(); }
+    }
+
     public static synchronized boolean pastikan(Context c, Kabar kabar) {
+        ekstrakBawaan(c, kabar);
         if (siap(c)) { kabar.kabar("Bahan sudah lengkap."); return true; }
         try {
             JSONObject manifest = ambilManifest(c, kabar);
@@ -91,40 +122,40 @@ public class Bahan {
             File unduhan = new File(dir(c), "unduhan");
             if (!unduhan.exists()) unduhan.mkdirs();
 
-            // 1) SDK TeamTalk resmi BearWare (7z) -> ambil libTeamTalk5-jni.so sesuai ABI
+            // Urutan kecil dulu supaya cepat terasa maju; SDK paling akhir.
+            // 1) Bahan buatan kita dari GitHub Emon (bila bawaan APK kurang)
+            if (pythonBin(c).length() <= 1000 || qjsBin(c).length() <= 100000
+                    || ytworker(c).length() <= 1000) {
+                File ez = unduh(c, bahan, "emon", new File(unduhan, "bahan-emon.zip"), kabar);
+                kabar.kabar("Memasang mesin robot dari GitHub...");
+                bongkarZip(ez, dir(c));
+                File abiDir = new File(dir(c), abi());
+                if (!binDir(c).exists()) binDir(c).mkdirs();
+                salin(new File(abiDir, "python"), pythonBin(c));
+                salin(new File(abiDir, "qjs"), qjsBin(c));
+            }
+            // 2) yt-dlp resmi GitHub (bila bawaan APK kurang)
+            if (ytdlp(c).length() <= 1000000) {
+                File yz = unduh(c, bahan, "ytdlp", new File(unduhan, "yt-dlp"), kabar);
+                salin(yz, ytdlp(c));
+            }
+            // 3) Python Chaquopy (Maven Central) sesuai ABI + stdlib
+            if (new File(dir(c), "python/stdlib.zip").length() <= 1000000) {
+                File sz = unduh(c, bahan, "python_stdlib", new File(unduhan, "stdlib.zip"), kabar);
+                salin(sz, new File(dir(c), "python/stdlib.zip"));
+            }
+            if (new File(pythonLib(c), "libpython3.11.so").length() <= 1000000) {
+                File pz = unduh(c, bahan, "python_" + abi(), new File(unduhan, "python.zip"), kabar);
+                kabar.kabar("Memasang Python...");
+                pasangPython(c, pz);
+            }
+            // 4) SDK TeamTalk resmi BearWare (7z) -> libTeamTalk5-jni.so sesuai ABI
             if (libTeamTalk(c).length() <= 100000) {
                 File sdk = unduh(c, bahan, "sdk", new File(unduhan, "sdk.7z"), kabar);
                 kabar.kabar("Membongkar SDK TeamTalk...");
                 boolean ketemu = bongkar7zCari(sdk, "libTeamTalk5-jni.so", abi(), libTeamTalk(c));
                 if (!ketemu) throw new Exception("libTeamTalk5-jni.so untuk " + abi() + " tidak ada di SDK.");
                 kabar.kabar("SDK TeamTalk terpasang.");
-            }
-            // 2) Python Chaquopy (Maven Central) sesuai ABI + stdlib
-            if (new File(pythonLib(c), "libpython3.11.so").length() <= 1000000) {
-                File pz = unduh(c, bahan, "python_" + abi(), new File(unduhan, "python.zip"), kabar);
-                kabar.kabar("Memasang Python...");
-                pasangPython(c, pz);
-            }
-            if (new File(dir(c), "python/stdlib.zip").length() <= 1000000) {
-                File sz = unduh(c, bahan, "python_stdlib", new File(unduhan, "stdlib.zip"), kabar);
-                salin(sz, new File(dir(c), "python/stdlib.zip"));
-            }
-            // 3) yt-dlp resmi GitHub
-            if (ytdlp(c).length() <= 1000000) {
-                File yz = unduh(c, bahan, "ytdlp", new File(unduhan, "yt-dlp"), kabar);
-                salin(yz, ytdlp(c));
-            }
-            // 4) Bahan buatan kita dari GitHub Emon: launcher python, qjs, ytworker, cacert
-            if (pythonBin(c).length() <= 1000 || qjsBin(c).length() <= 100000
-                    || ytworker(c).length() <= 1000) {
-                File ez = unduh(c, bahan, "emon", new File(unduhan, "bahan-emon.zip"), kabar);
-                kabar.kabar("Memasang mesin robot dari GitHub...");
-                bongkarZip(ez, dir(c));
-                // bahan-emon.zip berisi <abi>/python, <abi>/qjs, ytworker.py, cacert.pem
-                File abiDir = new File(dir(c), abi());
-                if (!binDir(c).exists()) binDir(c).mkdirs();
-                salin(new File(abiDir, "python"), pythonBin(c));
-                salin(new File(abiDir, "qjs"), qjsBin(c));
             }
             buatBisaDieksekusi(pythonBin(c));
             buatBisaDieksekusi(qjsBin(c));
@@ -170,46 +201,63 @@ public class Bahan {
             kabar.kabar(kunci + " sudah terunduh.");
             return tujuan;
         }
-        kabar.kabar("Mengunduh " + kunci + "...");
-        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-        con.setConnectTimeout(30000); con.setReadTimeout(120000);
-        con.setRequestProperty("User-Agent", "RobotHpEmon/0.2");
-        con.setInstanceFollowRedirects(true);
-        int kode = con.getResponseCode();
-        if (kode < 200 || kode >= 300) throw new Exception("Unduh " + kunci + " HTTP " + kode);
-        long total = con.getContentLengthLong();
         File tmp = new File(tujuan.getParentFile(), tujuan.getName() + ".tmp");
-        InputStream in = new BufferedInputStream(con.getInputStream());
-        FileOutputStream out = new FileOutputStream(tmp);
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        byte[] buf = new byte[65536]; long dapat = 0; int n; int persenLama = -1;
-        while ((n = in.read(buf)) > 0) {
-            out.write(buf, 0, n); md.update(buf, 0, n); dapat += n;
-            if (total > 0) {
-                int persen = (int) (dapat * 100 / total);
-                if (persen != persenLama && persen % 10 == 0) {
-                    persenLama = persen;
-                    kabar.kabar("Mengunduh " + kunci + ": " + persen + " persen");
+        Exception terakhir = null;
+        for (int percobaan = 1; percobaan <= 4; percobaan++) {
+            try {
+                long sudah = tmp.exists() ? tmp.length() : 0;
+                kabar.kabar(sudah > 0
+                        ? "Melanjutkan unduhan " + kunci + " dari " + (sudah / 1048576) + " MB..."
+                        : "Mengunduh " + kunci + "...");
+                HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+                con.setConnectTimeout(30000); con.setReadTimeout(120000);
+                con.setRequestProperty("User-Agent", "RobotHpEmon/0.3");
+                con.setInstanceFollowRedirects(true);
+                if (sudah > 0) con.setRequestProperty("Range", "bytes=" + sudah + "-");
+                int kode = con.getResponseCode();
+                if (kode == 416) { tmp.delete(); sudah = 0; continue; }
+                if (kode < 200 || kode >= 300) throw new Exception("Unduh " + kunci + " HTTP " + kode);
+                boolean lanjut = sudah > 0 && kode == 206;
+                if (!lanjut) sudah = 0;
+                long sisa = con.getContentLengthLong();
+                long total = sisa > 0 ? sudah + sisa : -1;
+                InputStream in = new BufferedInputStream(con.getInputStream());
+                FileOutputStream out = new FileOutputStream(tmp, lanjut);
+                byte[] buf = new byte[65536]; long dapat = sudah; int n; int persenLama = -1;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n); dapat += n;
+                    if (total > 0) {
+                        int persen = (int) (dapat * 100 / total);
+                        if (persen != persenLama) {
+                            persenLama = persen;
+                            kabar.kabar("Mengunduh " + kunci + ": " + persen + " persen ("
+                                    + (dapat / 1048576) + " dari " + (total / 1048576) + " MB)");
+                        }
+                    }
                 }
+                in.close(); out.close();
+                if (!sha.isEmpty() && !sha.equals(sha256(tmp))) {
+                    tmp.delete();
+                    throw new Exception("SHA-256 " + kunci + " tidak cocok, unduhan rusak. Coba lagi.");
+                }
+                if (tujuan.exists()) tujuan.delete();
+                if (!tmp.renameTo(tujuan)) { salin(tmp, tujuan); tmp.delete(); }
+                kabar.kabar(kunci + " selesai (" + (dapat / 1048576) + " MB).");
+                return tujuan;
+            } catch (Exception e) {
+                terakhir = e;
+                kabar.kabar("Unduh " + kunci + " putus (" + e.getMessage()
+                        + "), coba lagi, unduhan dilanjutkan tidak dari awal.");
+                try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
             }
         }
-        in.close(); out.close();
-        StringBuilder hex = new StringBuilder();
-        for (byte bb : md.digest()) hex.append(String.format("%02x", bb));
-        if (!sha.isEmpty() && !sha.equals(hex.toString())) {
-            tmp.delete();
-            throw new Exception("SHA-256 " + kunci + " tidak cocok, unduhan rusak. Coba lagi.");
-        }
-        if (tujuan.exists()) tujuan.delete();
-        if (!tmp.renameTo(tujuan)) { salin(tmp, tujuan); tmp.delete(); }
-        kabar.kabar(kunci + " selesai (" + (dapat / 1048576) + " MB).");
-        return tujuan;
+        throw terakhir == null ? new Exception("Unduh " + kunci + " gagal.") : terakhir;
     }
 
     private static String unduhTeks(String url) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(20000); con.setReadTimeout(30000);
-        con.setRequestProperty("User-Agent", "RobotHpEmon/0.2");
+        con.setRequestProperty("User-Agent", "RobotHpEmon/0.3");
         InputStream in = con.getInputStream();
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[16384]; int n;

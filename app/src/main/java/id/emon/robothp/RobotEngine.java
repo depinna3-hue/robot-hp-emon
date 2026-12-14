@@ -36,6 +36,16 @@ public class RobotEngine {
     private Thread utasPutar;
     private final LinkedBlockingQueue<String> antrean = new LinkedBlockingQueue<String>();
     private volatile String laguSekarang = "";
+    public interface Pendengar { void berubah(String nama, String keadaan); }
+    private Pendengar pendengar;
+    private volatile String keadaan = "terputus";
+    public void setPendengar(Pendengar p) { pendengar = p; }
+    public String keadaan() { return keadaan; }
+    public boolean hidup() { return jalan; }
+    private void setKeadaan(String k) {
+        keadaan = k;
+        if (pendengar != null) pendengar.berubah(nama, k);
+    }
     private volatile int sampleIndex = 0;
 
     private static final int EV_CON_SUCCESS = 10;
@@ -67,7 +77,8 @@ public class RobotEngine {
     public void berhenti() {
         jalan = false;
         berhentiLagu = true;
-        try { if (tt != null) tt.close(); } catch (Throwable ignored) {}
+        setKeadaan("terputus");
+        try { if (tt != null) { tt.disconnect(); tt.close(); } } catch (Throwable ignored) {}
     }
 
     private void kerja() {
@@ -79,10 +90,10 @@ public class RobotEngine {
             }
             if (jalan) {
                 log("Sambungan putus, coba lagi 15 detik...");
-                tidur(15000);
+                for (int i = 0; i < 15 && jalan; i++) tidur(1000);
             }
         }
-        log("Robot berhenti.");
+        setKeadaan("terputus"); log("Robot berhenti.");
     }
 
     private void sambungDanLayani() throws Exception {
@@ -93,7 +104,7 @@ public class RobotEngine {
         int tcp = cfg.optInt("tcpport", 10333);
         int udp = cfg.optInt("udpport", tcp);
         if (host.isEmpty()) { log("Host masih kosong."); tidur(60000); return; }
-        log("Menyambung ke " + host + ":" + tcp + " (" + Bahan.abi() + ")...");
+        setKeadaan("menyambung"); log("Menyambung ke " + host + ":" + tcp + " (" + Bahan.abi() + ")...");
         if (!tt.connect(host, tcp, udp, 0, 0, false)) {
             log("Gagal mulai sambungan.");
             return;
@@ -109,16 +120,16 @@ public class RobotEngine {
                 String nick = cfg.optString("nickname", nama);
                 int cmd = tt.doLogin(nick, cfg.optString("username", ""),
                         cfg.optString("password", ""));
-                log("Terhubung, login sebagai " + nick + " (cmd " + cmd + ")...");
+                setKeadaan("terhubung, login"); log("Terhubung, login sebagai " + nick + " (cmd " + cmd + ")...");
             } else if (ev == EV_CON_FAILED) {
-                log("Sambungan gagal.");
+                setKeadaan("gagal menyambung"); log("Sambungan gagal.");
                 return;
             } else if (ev == EV_CON_LOST) {
-                log("Sambungan hilang.");
+                setKeadaan("sambungan hilang"); log("Sambungan hilang.");
                 return;
             } else if (ev == EV_MYSELF_LOGGEDIN) {
                 sudahLogin = true;
-                log("Login berhasil. ID saya " + tt.getMyUserID());
+                setKeadaan("terhubung"); log("Login berhasil. ID saya " + tt.getMyUserID());
                 String status = cfg.optString("status", "");
                 if (!status.isEmpty()) tt.doChangeStatus(0, status);
                 joinChannel();

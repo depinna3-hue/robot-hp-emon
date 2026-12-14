@@ -7,9 +7,16 @@ robot, impor dokumen `.tt` / `.json`, tambah robot baru, semua Android
 
 ## Cara kerja bahan otomatis
 
-APK kecil, mesin robot bawaan aplikasi. Begitu aplikasi dibuka, bahan besar
-diunduh otomatis dan kemajuan unduhannya tampil persennya di layar dan
-notifikasi:
+APK sekitar 5 MB lengkap: mesin robot, yt-dlp, QuickJS, worker, dan
+sertifikat CA bawaan aplikasi. Izin penyimpanan/notifikasi diminta otomatis
+begitu aplikasi dibuka, lalu SDK TeamTalk + Python diunduh otomatis,
+kemajuannya tampil tiap 1 persen (dengan MB) di layar dan notifikasi,
+dan unduhan bisa dilanjutkan kalau jaringan putus.
+
+Daftar server di layar utama seperti Alfia/Parekoy: ketuk dua kali nama
+server (misalnya Istana Immortal, alamatnya sudah terisi) untuk
+menghubungkan robotnya, ketuk dua kali lagi untuk memutus sambungan.
+Keadaan tiap server (terputus/menyambung/terhubung) tampil di daftar.
 
 - SDK TeamTalk Android resmi dari BearWare (bearware.dk)
 - yt-dlp resmi dari GitHub yt-dlp

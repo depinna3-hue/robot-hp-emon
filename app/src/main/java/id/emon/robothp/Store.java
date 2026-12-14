@@ -26,7 +26,7 @@ public class Store {
         try {
             root.put("global", defaultGlobal());
             JSONArray robots = new JSONArray();
-            robots.put(defaultRobot("Robot 1"));
+            robots.put(defaultRobot("Istana Immortal"));
             root.put("robots", robots);
         } catch (Exception ignored) {}
         return root;
@@ -57,14 +57,14 @@ public class Store {
         JSONObject r = new JSONObject();
         r.put("aktif", true);
         r.put("nama", nama);
-        r.put("host", "");
-        r.put("tcpport", 10333);
-        r.put("udpport", 10333);
+        r.put("host", "tt5.angelsclan.net");
+        r.put("tcpport", 60638);
+        r.put("udpport", 60638);
         r.put("username", "");
         r.put("password", "");
-        r.put("nickname", nama);
+        r.put("nickname", "Robot HP");
         r.put("status", "Robot musik HP");
-        r.put("channel", "/");
+        r.put("channel", "/gudang bot/");
         r.put("chanpasswd", "");
         r.put("admins", "maca");
         r.put("volume", 100);

@@ -6,6 +6,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
@@ -41,6 +44,13 @@ public class MainActivity extends Activity {
     private final Map<String, EditText> kolom = new LinkedHashMap<String, EditText>();
     private final Map<String, CheckBox> centang = new LinkedHashMap<String, CheckBox>();
     private static final int REQ_IMPOR = 41;
+    private static final int REQ_IZIN = 42;
+    private final java.util.List<Button> tombolServer = new ArrayList<Button>();
+    private final Handler penyegar = new Handler();
+    private final Runnable segarkan = new Runnable() { public void run() {
+        segarkanDaftarServer();
+        penyegar.postDelayed(this, 2000);
+    }};
 
     // key, label, jenis: t=teks n=angka p=sandi
     private static final String[][] KOLOM_ROBOT = {
@@ -100,9 +110,70 @@ public class MainActivity extends Activity {
         gulir.addView(layar);
         setContentView(gulir);
         gambar();
-        // Bahan besar (SDK TeamTalk, yt-dlp, Python, mesin) diunduh otomatis
-        // begitu aplikasi dibuka, seperti Alfia. Kemajuan tampil di status.
-        unduhBahanOtomatis();
+        penyegar.postDelayed(segarkan, 2000);
+        // Izin diminta otomatis begitu aplikasi dibuka (penyimpanan, notifikasi,
+        // mikrofon). Sesudah dijawab, bahan diunduh otomatis seperti Alfia.
+        mintaIzinLaluUnduh();
+    }
+
+    private void mintaIzinLaluUnduh() {
+        java.util.List<String> perlu = new ArrayList<String>();
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED)
+            perlu.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (Build.VERSION.SDK_INT <= 32
+                && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED)
+            perlu.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        if (Build.VERSION.SDK_INT <= 29
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED)
+            perlu.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED)
+            perlu.add(Manifest.permission.RECORD_AUDIO);
+        if (perlu.isEmpty()) { unduhBahanOtomatis(); return; }
+        if (status != null) status.setText(
+                "Meminta izin penyimpanan dan notifikasi, ketuk Izinkan ya. "
+                + "Sesudah itu bahan robot diunduh otomatis.");
+        requestPermissions(perlu.toArray(new String[0]), REQ_IZIN);
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] izin, int[] hasil) {
+        super.onRequestPermissionsResult(req, izin, hasil);
+        if (req == REQ_IZIN) {
+            // Diizinkan atau tidak, bahan tetap diunduh otomatis ke folder
+            // aplikasi sendiri yang tidak butuh izin penyimpanan.
+            pesan("Izin dijawab, bahan robot diunduh otomatis sekarang.");
+            unduhBahanOtomatis();
+        }
+    }
+
+    @Override protected void onDestroy() {
+        penyegar.removeCallbacks(segarkan);
+        super.onDestroy();
+    }
+
+    private String labelServer(int i, JSONObject r) {
+        String nama = r == null ? "Robot" : r.optString("nama", "Robot");
+        String host = r == null ? "" : r.optString("host", "");
+        String keadaan = RobotService.keadaan(i);
+        String aksi = RobotService.terhubung(i)
+                ? "Ketuk dua kali untuk memutus sambungan."
+                : "Ketuk dua kali untuk menghubungkan.";
+        return nama + (host.isEmpty() ? "" : ", " + host) + ", " + keadaan + ". " + aksi;
+    }
+
+    private void segarkanDaftarServer() {
+        for (int i = 0; i < tombolServer.size() && i < robots().length(); i++) {
+            String label = labelServer(i, robots().optJSONObject(i));
+            Button b = tombolServer.get(i);
+            if (!label.equals(b.getText().toString())) {
+                b.setText(label);
+                b.setContentDescription(label);
+            }
+        }
     }
 
     private void unduhBahanOtomatis() {
@@ -167,18 +238,40 @@ public class MainActivity extends Activity {
         kolom.clear(); centang.clear();
         judul("Robot HP Emon", 24);
         status = new TextView(this);
+        if (Build.VERSION.SDK_INT >= 19)
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setText(Bahan.ringkasan(this)
                 + " Satu aplikasi bisa menjalankan beberapa robot dari HP ini, semua Android.");
         layar.addView(status);
 
-        judul("Daftar robot (" + robots().length() + ")", 20);
+        judul("Daftar server (" + robots().length() + ")", 20);
+        TextView petunjuk = new TextView(this);
+        petunjuk.setText("Ketuk dua kali nama server untuk menghubungkan robotnya, "
+                + "ketuk dua kali lagi untuk memutus sambungan, seperti Alfia dan Parekoy.");
+        layar.addView(petunjuk);
+        tombolServer.clear();
         for (int i = 0; i < robots().length(); i++) {
             JSONObject r = robots().optJSONObject(i);
             final int idx = i;
-            String nama = r == null ? "Robot" : r.optString("nama", "Robot");
-            boolean aktif = r != null && r.optBoolean("aktif", true);
-            tombol((i == dipilih ? "Dipilih: " : "Pilih: ") + nama + (aktif ? " (aktif)" : " (mati)"),
-                new View.OnClickListener() { public void onClick(View v) { simpanDariLayar(); dipilih = idx; gambar(); } });
+            String label = labelServer(i, r);
+            Button b = tombol(label, new View.OnClickListener() { public void onClick(View v) {
+                simpanDariLayar(); Store.save(MainActivity.this, root);
+                boolean nyambung = !RobotService.terhubung(idx);
+                Intent it = new Intent(MainActivity.this, RobotService.class);
+                it.setAction(RobotService.AKSI_TOGGLE);
+                it.putExtra("indeks", idx);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(it); else startService(it);
+                JSONObject rr = robots().optJSONObject(idx);
+                pesan((rr == null ? "Robot" : rr.optString("nama", "Robot"))
+                        + (nyambung ? " menyambung..." : " diputus."));
+                segarkanDaftarServer();
+            }});
+            tombolServer.add(b);
+            String namaR = r == null ? "Robot" : r.optString("nama", "Robot");
+            tombol("Pengaturan: " + namaR + (i == dipilih ? " (sedang dibuka di bawah)" : ""),
+                new View.OnClickListener() { public void onClick(View v) {
+                    simpanDariLayar(); dipilih = idx; gambar();
+                }});
         }
         tombol("Tambah robot baru", new View.OnClickListener() { public void onClick(View v) {
             simpanDariLayar();
@@ -243,12 +336,15 @@ public class MainActivity extends Activity {
         tombol("Jalankan semua robot aktif", new View.OnClickListener() { public void onClick(View v) {
             simpanDariLayar(); Store.save(MainActivity.this, root);
             Intent i = new Intent(MainActivity.this, RobotService.class);
+            i.setAction(RobotService.AKSI_SEMUA);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-            pesan("Robot dijalankan di latar. Lihat log untuk hasil sambungan tiap robot.");
+            pesan("Semua robot aktif dihubungkan. Keadaan tiap server tampil di daftar atas.");
         }});
         tombol("Stop semua robot", new View.OnClickListener() { public void onClick(View v) {
-            stopService(new Intent(MainActivity.this, RobotService.class));
-            pesan("Robot dihentikan.");
+            Intent i = new Intent(MainActivity.this, RobotService.class);
+            i.setAction(RobotService.AKSI_STOP_SEMUA);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            pesan("Semua robot diputus.");
         }});
         tombol("Minta izin abaikan penghemat baterai", new View.OnClickListener() { public void onClick(View v) {
             try {
@@ -266,7 +362,7 @@ public class MainActivity extends Activity {
 
         judul("Cara pakai robot", 20);
         TextView catatan = new TextView(this);
-        catatan.setText("Isi host, username, kata sandi, nickname, dan channel tiap robot, simpan, lalu tekan Jalankan semua robot aktif. Robot login sendiri dan masuk channel. Orang kirim pesan pribadi ke robot: h untuk bantuan, p judul lagu untuk memutar, s berhenti, n berikutnya, v 120 volume. Aplikasi tetap jalan saat layar mati selama tidak ditutup paksa.");
+        catatan.setText("Server bawaan Istana Immortal sudah terisi alamatnya, tinggal isi username dan kata sandi akun robot di pengaturan, simpan, lalu ketuk dua kali nama server di daftar atas untuk menghubungkan, ketuk dua kali lagi untuk memutus. Orang kirim pesan pribadi ke robot: h untuk bantuan, p judul lagu untuk memutar, s berhenti, n berikutnya, v 120 volume. Aplikasi tetap jalan saat layar mati selama tidak ditutup paksa.");
         layar.addView(catatan);
     }
 

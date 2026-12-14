@@ -12,15 +12,34 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
+// Service robot: tiap server/robot bisa dihubungkan dan diputus sendiri-sendiri,
+// seperti Alfia/Parekoy. Ketuk nama server di daftar = connect, ketuk lagi =
+// disconnect. Keadaan tiap robot disimpan statis supaya daftar di layar utama
+// selalu menampilkan status terbaru (terputus / menyambung / terhubung).
 public class RobotService extends Service {
+    public static final String AKSI_TOGGLE = "id.emon.robothp.TOGGLE";
+    public static final String AKSI_SEMUA = "id.emon.robothp.SEMUA";
+    public static final String AKSI_STOP_SEMUA = "id.emon.robothp.STOP_SEMUA";
+
+    // indeks robot -> keadaan terakhir, dibaca MainActivity
+    public static final Map<Integer, String> KEADAAN = new HashMap<Integer, String>();
+    public static String keadaan(int idx) {
+        String k = KEADAAN.get(idx);
+        return k == null ? "terputus" : k;
+    }
+    public static boolean terhubung(int idx) {
+        String k = keadaan(idx);
+        return k.startsWith("terhubung") || k.equals("menyambung");
+    }
+
     private PowerManager.WakeLock wake;
-    private volatile boolean jalan = false;
-    private final List<RobotEngine> mesin = new ArrayList<RobotEngine>();
+    private final Map<Integer, RobotEngine> mesin = new HashMap<Integer, RobotEngine>();
     private NotificationManager nm;
     private String teksTerakhir = "";
+    private volatile boolean menyiapkanBahan = false;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -49,64 +68,127 @@ public class RobotService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        tampilNotifikasi("Menyiapkan robot...");
+        tampilNotifikasi("Robot HP siap.");
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null && wake == null) {
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "robothp:robot");
             wake.acquire();
         }
-        if (!jalan) {
-            jalan = true;
-            new Thread(new Runnable() { public void run() { kerja(); } }).start();
+        String aksi = intent == null ? AKSI_SEMUA : intent.getAction();
+        if (AKSI_STOP_SEMUA.equals(aksi)) {
+            stopSemua();
+            tampilNotifikasi("Semua robot terputus.");
+            stopSelf();
+            return START_NOT_STICKY;
         }
+        if (AKSI_TOGGLE.equals(aksi)) {
+            final int idx = intent.getIntExtra("indeks", 0);
+            if (mesin.containsKey(idx)) {
+                putus(idx);
+            } else {
+                KEADAAN.put(idx, "menyambung");
+                new Thread(new Runnable() { public void run() { sambung(idx); } }).start();
+            }
+            return START_STICKY;
+        }
+        // AKSI_SEMUA: hubungkan semua robot aktif
+        new Thread(new Runnable() { public void run() {
+            try {
+                JSONObject root = Store.load(RobotService.this);
+                JSONArray robots = root.optJSONArray("robots");
+                if (robots != null) for (int i = 0; i < robots.length(); i++) {
+                    JSONObject r = robots.optJSONObject(i);
+                    if (r == null || !r.optBoolean("aktif", true)) continue;
+                    if (!mesin.containsKey(i)) sambung(i);
+                }
+            } catch (Exception e) {
+                Store.log(RobotService.this, "Service error: " + e.getMessage());
+            }
+        }}).start();
         return START_STICKY;
     }
 
-    private void kerja() {
-        Store.log(this, "Service robot mulai.");
-        // Bahan (SDK TeamTalk, yt-dlp, Python, mesin) diunduh otomatis,
-        // kemajuannya tampil di notifikasi dan log.
-        boolean siap = Bahan.pastikan(this, new Bahan.Kabar() {
-            public void kabar(String s) {
-                Store.log(RobotService.this, s);
-                tampilNotifikasi(s);
+    private synchronized boolean bahanSiap() {
+        if (Bahan.siap(this)) return true;
+        if (menyiapkanBahan) {
+            // Tunggu unduhan bahan yang sedang jalan (dari layar utama/service lain)
+            for (int i = 0; i < 600 && !Bahan.siap(this); i++) {
+                try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
             }
-        });
-        if (!siap) {
-            tampilNotifikasi("Bahan belum lengkap. Buka aplikasi untuk unduh lagi.");
-            jalan = false;
-            return;
+            return Bahan.siap(this);
         }
+        menyiapkanBahan = true;
+        try {
+            return Bahan.pastikan(this, new Bahan.Kabar() {
+                public void kabar(String s) {
+                    Store.log(RobotService.this, s);
+                    tampilNotifikasi(s);
+                }
+            });
+        } finally { menyiapkanBahan = false; }
+    }
+
+    private void sambung(final int idx) {
         try {
             JSONObject root = Store.load(this);
             JSONArray robots = root.optJSONArray("robots");
-            int hidup = 0;
-            if (robots != null) for (int i = 0; i < robots.length(); i++) {
-                JSONObject r = robots.optJSONObject(i);
-                if (r == null || !r.optBoolean("aktif", true)) continue;
-                if (r.optString("host", "").trim().isEmpty()) {
-                    Store.log(this, r.optString("nama", "Robot") + ": host kosong, lewati.");
-                    continue;
-                }
-                RobotEngine e = new RobotEngine(this, r);
-                mesin.add(e);
-                e.mulai();
-                hidup++;
+            JSONObject r = robots == null ? null : robots.optJSONObject(idx);
+            if (r == null) { KEADAAN.put(idx, "terputus"); return; }
+            String nama = r.optString("nama", "Robot");
+            if (r.optString("host", "").trim().isEmpty()) {
+                KEADAAN.put(idx, "terputus");
+                Store.log(this, nama + ": alamat server masih kosong, isi di pengaturan atau impor dokumen.");
+                tampilNotifikasi(nama + ": alamat server kosong.");
+                return;
             }
-            tampilNotifikasi(hidup > 0
-                    ? hidup + " robot jalan. Kirim h ke robot untuk perintah."
-                    : "Tidak ada robot aktif. Isi host dulu di pengaturan.");
-            Store.log(this, hidup + " robot dinyalakan.");
+            if (!bahanSiap()) {
+                KEADAAN.put(idx, "terputus");
+                tampilNotifikasi("Bahan belum lengkap. Buka aplikasi, unduhan lanjut otomatis.");
+                return;
+            }
+            synchronized (mesin) {
+                if (mesin.containsKey(idx)) return;
+                RobotEngine e = new RobotEngine(this, r);
+                e.setPendengar(new RobotEngine.Pendengar() {
+                    public void berubah(String namaRobot, String keadaan) {
+                        KEADAAN.put(idx, keadaan);
+                        tampilNotifikasi(namaRobot + ": " + keadaan);
+                    }
+                });
+                mesin.put(idx, e);
+                KEADAAN.put(idx, "menyambung");
+                e.mulai();
+            }
+            Store.log(this, nama + " dihubungkan.");
         } catch (Exception e) {
-            Store.log(this, "Service error: " + e.getMessage());
-            tampilNotifikasi("Robot error: " + e.getMessage());
+            KEADAAN.put(idx, "terputus");
+            Store.log(this, "Sambung error: " + e.getMessage());
+        }
+    }
+
+    private void putus(int idx) {
+        RobotEngine e;
+        synchronized (mesin) { e = mesin.remove(idx); }
+        if (e != null) e.berhenti();
+        KEADAAN.put(idx, "terputus");
+        Store.log(this, "Robot nomor " + (idx + 1) + " diputus.");
+        tampilNotifikasi(mesin.isEmpty() ? "Semua robot terputus."
+                : mesin.size() + " robot terhubung.");
+        if (mesin.isEmpty()) stopSelf();
+    }
+
+    private void stopSemua() {
+        synchronized (mesin) {
+            for (Map.Entry<Integer, RobotEngine> en : mesin.entrySet()) {
+                en.getValue().berhenti();
+                KEADAAN.put(en.getKey(), "terputus");
+            }
+            mesin.clear();
         }
     }
 
     @Override public void onDestroy() {
-        jalan = false;
-        for (RobotEngine e : mesin) e.berhenti();
-        mesin.clear();
+        stopSemua();
         Store.log(this, "Service robot berhenti.");
         if (wake != null && wake.isHeld()) wake.release();
         super.onDestroy();
