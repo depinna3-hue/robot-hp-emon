@@ -27,9 +27,17 @@ public class SumberRange extends MediaDataSource {
     private volatile boolean tutup = false;
 
     public SumberRange(String url, String ua, long panjang) {
+        this(url, ua, panjang, 262144);
+    }
+
+    // v0.15: potongan awal dari probe bertingkat YouTube.bisaDiputar,
+    // ukuran yang terbukti lolos di HP ini, bukan selalu 256 KB.
+    public SumberRange(String url, String ua, long panjang, int potonganAwal) {
         this.url = url;
         this.ua = ua;
         this.panjang = panjang;
+        if (potonganAwal >= 32768 && potonganAwal <= 262144)
+            this.potongan = potonganAwal;
     }
 
     @Override
@@ -56,8 +64,8 @@ public class SumberRange extends MediaDataSource {
             long akhir = posisi + potongan - 1;
             if (panjang > 0) akhir = Math.min(akhir, panjang - 1);
             HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-            con.setConnectTimeout(20000);
-            con.setReadTimeout(60000);
+            con.setConnectTimeout(10000);
+            con.setReadTimeout(20000);
             con.setRequestProperty("User-Agent", ua);
             con.setRequestProperty("Range", "bytes=" + posisi + "-" + akhir);
             int kode = con.getResponseCode();

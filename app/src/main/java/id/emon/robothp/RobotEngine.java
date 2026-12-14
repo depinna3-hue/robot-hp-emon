@@ -376,11 +376,20 @@ public class RobotEngine {
                 YouTube.Stream stream = YouTube.ambilStream(videoId);
                 videoIdTerakhir = videoId;
                 laguSekarang = stream.judul;
+                log("URL audio ketemu dari " + stream.sumber
+                        + ", potongan Range " + (stream.potongan / 1024)
+                        + " KB, ukuran " + (stream.panjang / 1024) + " KB");
                 log("Streaming langsung: " + stream.judul
                         + " (" + stream.sumber + ")");
                 try {
                     putarStream(stream);
                 } catch (Exception eStream) {
+                    // Watchdog macet sesudah sempat bunyi: jangan putar
+                    // ulang dari awal, lanjut calon berikutnya (log
+                    // watchdog-nya sudah tercatat di putarExtractor).
+                    if (eStream.getMessage() != null
+                            && eStream.getMessage().startsWith("Watchdog")
+                            && frameTerakhir > 0) throw eStream;
                     if (frameTerakhir > 200000L) throw eStream; // sudah bunyi >5 dtk
                     log("Streaming langsung gagal (" + eStream.getMessage()
                             + "), coba unduh potongan Range...");
@@ -410,7 +419,7 @@ public class RobotEngine {
     // Cara lama ex.setDataSource(url) mengambil GET polos tanpa Range,
     // ditolak googlevideo HTTP 403: "Failed to instantiate extractor".
     private void putarStream(YouTube.Stream stream) throws Exception {
-        SumberRange sumber = new SumberRange(stream.url, stream.ua, stream.panjang);
+        SumberRange sumber = new SumberRange(stream.url, stream.ua, stream.panjang, stream.potongan);
         MediaExtractor ex = new MediaExtractor();
         try {
             ex.setDataSource(sumber);
@@ -441,6 +450,13 @@ public class RobotEngine {
         int sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
         int channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
         String mime = format.getString(MediaFormat.KEY_MIME);
+        long durasiDtk = format.containsKey(MediaFormat.KEY_DURATION)
+                ? format.getLong(MediaFormat.KEY_DURATION) / 1000000L : -1;
+        log("Extractor terbuka: " + mime + ", " + sampleRate + " Hz, "
+                + channels + " channel, durasi "
+                + (durasiDtk >= 0 ? durasiDtk + " detik" : "tidak diketahui"));
+        if (tt == null) { ex.release(); throw new Exception(
+                "Robot belum terhubung ke server, suara tidak bisa dikirim."); }
         MediaCodec codec = MediaCodec.createDecoderByType(mime);
         codec.configure(format, null, null, 0);
         codec.start();
@@ -450,11 +466,27 @@ public class RobotEngine {
         boolean keluarSelesai = false;
         long mulaiNs = System.nanoTime();
         long frameTerkirim = 0;
+        // v0.15 watchdog + log frame suara (laporan Emon 15 Des 2026
+        // 06.56: "Streaming langsung" mulai tapi tidak ada bukti suara
+        // benar-benar terkirim, decoder macet bisa menggantung diam).
+        long frameTerakhirMs = System.currentTimeMillis();
+        boolean logBlokPertama = false;
+        boolean logLimaDetik = false;
         byte[] sisa = new byte[0];
         try {
             while (jalan && !berhentiLagu && !keluarSelesai) {
                 if (jeda) { tidur(200); mulaiNs = System.nanoTime()
-                        - frameTerkirim * 1000000000L / sampleRate; continue; }
+                        - frameTerkirim * 1000000000L / sampleRate;
+                        frameTerakhirMs = System.currentTimeMillis(); continue; }
+                if (System.currentTimeMillis() - frameTerakhirMs > 20000) {
+                    String sebab = frameTerkirim == 0
+                            ? "Watchdog: tidak ada frame suara pertama dalam 20 detik"
+                            : "Watchdog: tidak ada frame suara baru 20 detik di tengah lagu";
+                    log(sebab + ", frame terkirim " + frameTerkirim
+                            + ", lagu: " + laguSekarang);
+                    throw new Exception(sebab + " (frame terkirim "
+                            + frameTerkirim + ").");
+                }
                 if (!masukSelesai) {
                     int idx = codec.dequeueInputBuffer(10000);
                     if (idx >= 0) {
@@ -494,6 +526,7 @@ public class RobotEngine {
                                 tidur(200);
                                 mulaiNs = System.nanoTime()
                                         - frameTerkirim * 1000000000L / sampleRate;
+                                frameTerakhirMs = System.currentTimeMillis();
                             }
                             byte[] blok = new byte[blokBytes];
                             System.arraycopy(gabung, posisi, blok, 0, blokBytes);
@@ -501,6 +534,20 @@ public class RobotEngine {
                             kirimBlok(blok, blokFrames, channels, sampleRate);
                             frameTerkirim += blokFrames;
                             frameTerakhir = frameTerkirim;
+                            frameTerakhirMs = System.currentTimeMillis();
+                            if (!logBlokPertama) {
+                                logBlokPertama = true;
+                                log("Blok suara pertama terkirim ke channel ("
+                                        + blokFrames + " frame, " + sampleRate
+                                        + " Hz, " + channels + " channel)");
+                            }
+                            if (!logLimaDetik
+                                    && frameTerkirim >= (long) sampleRate * 5) {
+                                logLimaDetik = true;
+                                log("Suara terkirim sesudah 5 detik: "
+                                        + frameTerkirim + " frame, lagu: "
+                                        + laguSekarang);
+                            }
                             // Jaga tempo realtime.
                             long targetNs = mulaiNs + frameTerkirim * 1000000000L / sampleRate;
                             long tungguMs = (targetNs - System.nanoTime()) / 1000000L;
@@ -514,6 +561,11 @@ public class RobotEngine {
                 }
             }
         } finally {
+            if (berhentiLagu)
+                log("Lagu berhenti karena perintah, frame terkirim "
+                        + frameTerkirim);
+            else if (keluarSelesai)
+                log("Lagu selesai, frame terkirim " + frameTerkirim);
             try { codec.stop(); } catch (Exception ignored) {}
             try { codec.release(); } catch (Exception ignored) {}
             ex.release();

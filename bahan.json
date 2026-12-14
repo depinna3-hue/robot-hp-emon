@@ -1,12 +1,12 @@
 {
-  "versi": "0.14",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.14. Perbaikan salin laporan lama (keluhan Emon 15 Des 2026 pagi): tombol Salin/Lihat kegagalan terakhir selalu membuat laporan segar sekarang (waktu + versi + log terbaru di paling atas), laporan kegagalan dari versi lama dibuang otomatis saat aplikasi dibuka sesudah pembaruan, dan sesudah menyalin aplikasi menyebutkan jam + versi yang tersalin. Streaming Range, ping berkala, cek pembaruan tiap 5 menit, log gagal musik wajib tetap.",
+  "versi": "0.15",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.15. Dari laporan Emon 15 Des 2026 06.56 (v0.14): klien YouTube VISIONOS -> ANDROID_VR -> ANDROID -> IOS (jalur tanpa PO token dulu), front-end Piped/Invidious mati dibuang dari jalur tiap calon, probe Range bertingkat 256/128/64/32 KB dan potongan yang lolos diteruskan ke streaming, watchdog bunyi 20 detik (tidak ada frame pertama / frame baru di tengah lagu = gagal tercatat pop up Salin kegagalan, lanjut calon berikutnya), log wajib tahap musik: URL audio ketemu dari klien apa, extractor terbuka, blok suara pertama terkirim, frame sesudah 5 detik, lagu selesai/berhenti perintah.",
   "apk": {
-    "versi": "0.14",
-    "versionCode": 14,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.14/RobotHpEmon.apk",
-    "sha256": "4817aef8962502b639976a85aed575d3ff3a1a71b470ad35d4de8ff51e6e7385",
-    "catatan": "Salin kegagalan selalu laporan terbaru sekarang, laporan lama versi sebelumnya dibuang otomatis."
+    "versi": "0.15",
+    "versionCode": 15,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.15/RobotHpEmon.apk",
+    "sha256": "7bda040db8870b3231718075b2edde9e507b46f10a6b1b8a56fca94670e6123d",
+    "catatan": "Klien VisionOS, watchdog bunyi 20 detik, log frame suara terkirim, probe Range bertingkat."
   },
   "bahan": {
     "jni_arm64-v8a": {
