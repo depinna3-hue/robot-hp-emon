@@ -11,9 +11,7 @@ import dk.bearware.TextMessage;
 import dk.bearware.User;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -21,7 +19,7 @@ import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 
 // Mesin satu robot musik jalan di HP: login TeamTalk, masuk channel,
-// terima perintah lewat pesan pribadi, unduh lagu pakai yt-dlp (Python),
+// terima perintah lewat pesan pribadi, unduh lagu pakai mesin YouTube Java murni,
 // decode pakai decoder HP, kirim suara ke channel pakai InsertAudioBlock.
 public class RobotEngine {
     private final Context ctx;
@@ -87,6 +85,9 @@ public class RobotEngine {
                 sambungDanLayani();
             } catch (Throwable e) {
                 log("Error: " + e.getMessage());
+                RobotService.catatGagal(Gagal.simpan(ctx,
+                        "menghubungkan robot " + nama, e,
+                        "Server: " + cfg.optString("host", "") + ":" + cfg.optInt("tcpport", 0)));
             }
             if (jalan) {
                 log("Sambungan putus, coba lagi 15 detik...");
@@ -244,17 +245,17 @@ public class RobotEngine {
             final String q = teks.substring(5).trim();
             new Thread(new Runnable() { public void run() {
                 try {
-                    JSONObject hasil = jalankanWorker("search", q, null);
-                    JSONArray r = hasil.optJSONArray("results");
-                    if (r == null || r.length() == 0) { kirimPesan(dari, "Tidak ketemu."); return; }
+                    java.util.List<YouTube.Hasil> r = YouTube.cari(q);
+                    if (r.isEmpty()) { kirimPesan(dari, "Tidak ketemu."); return; }
                     StringBuilder sb = new StringBuilder("Hasil cari:\n");
-                    for (int i = 0; i < r.length(); i++) {
-                        JSONObject o = r.optJSONObject(i);
-                        sb.append(i + 1).append(". ").append(o.optString("title")).append("\n");
-                    }
+                    for (int i = 0; i < Math.min(r.size(), 10); i++)
+                        sb.append(i + 1).append(". ").append(r.get(i).judul).append("\n");
                     sb.append("Putar pakai: p <judul atau link>");
                     kirimPesan(dari, sb.toString());
-                } catch (Exception e) { kirimPesan(dari, "Cari gagal: " + e.getMessage()); }
+                } catch (Exception e) {
+                    kirimPesan(dari, "Cari gagal: " + e.getMessage());
+                    Gagal.simpan(ctx, "mencari lagu \"" + q + "\"", e, "Robot: " + nama);
+                }
             }}).start();
         }
     }
@@ -274,9 +275,12 @@ public class RobotEngine {
                 }
             } catch (Throwable e) {
                 log("Putar gagal: " + e.getMessage());
+                Gagal.simpan(ctx, "memutar lagu di robot " + nama, e, "");
             }
         }
     }
+
+    private String videoIdTerakhir = "";
 
     private void putarSatu(String query, boolean autoplay) throws Exception {
         berhentiLagu = false;
@@ -284,11 +288,19 @@ public class RobotEngine {
         File folder = new File(ctx.getCacheDir(), "lagu");
         if (!folder.exists()) folder.mkdirs();
         log((autoplay ? "Autoplay: " : "Mengunduh: ") + query);
-        JSONObject hasil = jalankanWorker(autoplay ? "autoplay" : "download", query, folder);
-        if (!hasil.optBoolean("ok", false))
-            throw new Exception(hasil.optString("error", "unduh gagal"));
-        String judul = hasil.optString("title", query);
-        File berkas = new File(hasil.optString("file", ""));
+        String videoId = YouTube.videoIdDariLink(query);
+        if (videoId == null) {
+            java.util.List<YouTube.Hasil> hasil = YouTube.cari(query);
+            if (hasil.isEmpty()) throw new Exception("Lagu tidak ketemu: " + query);
+            YouTube.Hasil pilih = hasil.get(0);
+            if (autoplay) for (YouTube.Hasil h : hasil)
+                if (!h.videoId.equals(videoIdTerakhir)) { pilih = h; break; }
+            videoId = pilih.videoId;
+        }
+        String[] unduhan = YouTube.unduh(videoId, folder);
+        String judul = unduhan[0];
+        File berkas = new File(unduhan[1]);
+        videoIdTerakhir = videoId;
         laguSekarang = judul;
         log("Memutar: " + judul);
         try {
@@ -297,46 +309,6 @@ public class RobotEngine {
             laguSekarang = "";
             try { berkas.delete(); } catch (Exception ignored) {}
         }
-    }
-
-    private JSONObject jalankanWorker(String perintah, String argumen, File folder) throws Exception {
-        List<String> cmd = new ArrayList<String>();
-        cmd.add(Bahan.pythonBin(ctx).getAbsolutePath());
-        cmd.add(Bahan.ytworker(ctx).getAbsolutePath());
-        cmd.add(perintah);
-        cmd.add(argumen);
-        if (folder != null) cmd.add(folder.getAbsolutePath());
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        File bahan = Bahan.dir(ctx);
-        pb.environment().put("PYTHONPATH",
-                new File(bahan, "python/stdlib.zip").getAbsolutePath() + ":"
-                + new File(bahan, "python/lib-dynload").getAbsolutePath());
-        pb.environment().put("PYTHONDONTWRITEBYTECODE", "1");
-        pb.environment().put("SSL_CERT_FILE", Bahan.cacert(ctx).getAbsolutePath());
-        pb.environment().put("HOME", ctx.getFilesDir().getAbsolutePath());
-        pb.environment().put("TMPDIR", ctx.getCacheDir().getAbsolutePath());
-        pb.environment().put("LD_LIBRARY_PATH",
-                Bahan.pythonLib(ctx).getAbsolutePath() + ":" + Bahan.binDir(ctx).getAbsolutePath());
-        String cookies = cfg.optString("cookies_file", "").trim();
-        if (!cookies.isEmpty()) pb.environment().put("ROBOT_COOKIES", cookies);
-        String proxy = cfg.optString("proxy", "").trim();
-        if (!proxy.isEmpty()) pb.environment().put("ROBOT_PROXY", proxy);
-        pb.redirectErrorStream(false);
-        Process proses = pb.start();
-        // Baca stderr di utas lain supaya tidak macet.
-        final BufferedReader err = new BufferedReader(
-                new InputStreamReader(proses.getErrorStream(), "UTF-8"));
-        new Thread(new Runnable() { public void run() {
-            try { String l; while ((l = err.readLine()) != null) log("yt: " + l); }
-            catch (Exception ignored) {}
-        }}).start();
-        BufferedReader out = new BufferedReader(
-                new InputStreamReader(proses.getInputStream(), "UTF-8"));
-        String baris, terakhir = null;
-        while ((baris = out.readLine()) != null) if (!baris.trim().isEmpty()) terakhir = baris;
-        proses.waitFor();
-        if (terakhir == null) throw new Exception("Worker tidak memberi hasil.");
-        return new JSONObject(terakhir);
     }
 
     // Decode audio pakai decoder HP, kirim PCM ke channel 20ms per blok.

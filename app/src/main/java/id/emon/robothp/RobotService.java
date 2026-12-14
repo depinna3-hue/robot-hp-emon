@@ -23,6 +23,19 @@ public class RobotService extends Service {
     public static final String AKSI_TOGGLE = "id.emon.robothp.TOGGLE";
     public static final String AKSI_SEMUA = "id.emon.robothp.SEMUA";
     public static final String AKSI_STOP_SEMUA = "id.emon.robothp.STOP_SEMUA";
+    public static final String AKSI_BAHAN = "id.emon.robothp.BAHAN";
+
+    // Keadaan unduhan bahan, dibaca layar utama tiap detik supaya kemajuan
+    // terdengar TalkBack, dan laporan gagal untuk pop up salin kegagalan.
+    public static volatile String statusBahan = "";
+    public static volatile int persenBahan = -1;
+    public static volatile boolean bahanBerjalan = false;
+    public static volatile String laporanGagal = "";
+    public static volatile boolean gagalBelumDibaca = false;
+    public static void catatGagal(String laporan) {
+        laporanGagal = laporan == null ? "" : laporan;
+        gagalBelumDibaca = true;
+    }
 
     // indeks robot -> keadaan terakhir, dibaca MainActivity
     public static final Map<Integer, String> KEADAAN = new HashMap<Integer, String>();
@@ -43,9 +56,11 @@ public class RobotService extends Service {
 
     @Override public IBinder onBind(Intent i) { return null; }
 
-    private void tampilNotifikasi(String teks) {
-        if (teks.equals(teksTerakhir)) return;
-        teksTerakhir = teks;
+    private void tampilNotifikasi(String teks) { tampilNotifikasi(teks, -1); }
+    private void tampilNotifikasi(String teks, int persen) {
+        String kunci = teks + "|" + persen;
+        if (kunci.equals(teksTerakhir)) return;
+        teksTerakhir = kunci;
         String ch = "robot";
         if (Build.VERSION.SDK_INT >= 26 && nm != null) {
             nm.createNotificationChannel(
@@ -57,12 +72,13 @@ public class RobotService extends Service {
                         | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, ch) : new Notification.Builder(this);
-        Notification n = b.setContentTitle("Robot HP Emon")
+        b.setContentTitle("Robot HP Emon")
                 .setContentText(teks)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentIntent(pi)
-                .setOngoing(true)
-                .build();
+                .setOngoing(true);
+        if (persen >= 0) b.setProgress(100, persen, false);
+        Notification n = b.build();
         startForeground(1, n);
     }
 
@@ -80,6 +96,15 @@ public class RobotService extends Service {
             tampilNotifikasi("Semua robot terputus.");
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (AKSI_BAHAN.equals(aksi)) {
+            new Thread(new Runnable() { public void run() {
+                boolean ok = bahanSiap();
+                statusBahan = ok ? "Bahan lengkap, robot siap bunyi. Ketuk dua kali nama server untuk menghubungkan."
+                        : "Bahan gagal diunduh. Pop up kegagalan tampil, ketuk Salin kegagalan lalu kirim ke Luna.";
+                tampilNotifikasi(statusBahan);
+            }}).start();
+            return START_STICKY;
         }
         if (AKSI_TOGGLE.equals(aksi)) {
             final int idx = intent.getIntExtra("indeks", 0);
@@ -109,23 +134,22 @@ public class RobotService extends Service {
     }
 
     private synchronized boolean bahanSiap() {
-        if (Bahan.siap(this)) return true;
-        if (menyiapkanBahan) {
-            // Tunggu unduhan bahan yang sedang jalan (dari layar utama/service lain)
-            for (int i = 0; i < 600 && !Bahan.siap(this); i++) {
-                try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
-            }
-            return Bahan.siap(this);
-        }
-        menyiapkanBahan = true;
+        if (Bahan.siap(this)) { statusBahan = "Bahan sudah lengkap."; persenBahan = 100; return true; }
+        bahanBerjalan = true;
         try {
-            return Bahan.pastikan(this, new Bahan.Kabar() {
+            boolean ok = Bahan.pastikan(this, new Bahan.Kabar() {
                 public void kabar(String s) {
+                    statusBahan = s;
                     Store.log(RobotService.this, s);
-                    tampilNotifikasi(s);
+                    tampilNotifikasi(s, persenBahan);
+                }
+                public void persen(int persen, long dapat, long total) {
+                    persenBahan = persen;
                 }
             });
-        } finally { menyiapkanBahan = false; }
+            if (ok) persenBahan = 100;
+            return ok;
+        } finally { bahanBerjalan = false; }
     }
 
     private void sambung(final int idx) {
@@ -137,13 +161,15 @@ public class RobotService extends Service {
             String nama = r.optString("nama", "Robot");
             if (r.optString("host", "").trim().isEmpty()) {
                 KEADAAN.put(idx, "terputus");
-                Store.log(this, nama + ": alamat server masih kosong, isi di pengaturan atau impor dokumen.");
+                catatGagal(Gagal.simpan(this, "menghubungkan robot " + nama,
+                        new Exception("Alamat server masih kosong."),
+                        "Isi alamat server di pengaturan atau impor dokumen .tt/.json."));
                 tampilNotifikasi(nama + ": alamat server kosong.");
                 return;
             }
             if (!bahanSiap()) {
                 KEADAAN.put(idx, "terputus");
-                tampilNotifikasi("Bahan belum lengkap. Buka aplikasi, unduhan lanjut otomatis.");
+                tampilNotifikasi("Bahan gagal diunduh. Buka aplikasi, pop up kegagalan tampil untuk disalin.");
                 return;
             }
             synchronized (mesin) {
@@ -162,7 +188,7 @@ public class RobotService extends Service {
             Store.log(this, nama + " dihubungkan.");
         } catch (Exception e) {
             KEADAAN.put(idx, "terputus");
-            Store.log(this, "Sambung error: " + e.getMessage());
+            catatGagal(Gagal.simpan(this, "menghubungkan robot nomor " + (idx + 1), e, ""));
         }
     }
 

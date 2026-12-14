@@ -2,3 +2,5 @@ build/
 debug.keystore
 *.apk
 app/src/main/assets/
+sdk-kerja/
+libs/

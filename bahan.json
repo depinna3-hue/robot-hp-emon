@@ -1,38 +1,22 @@
 {
-  "versi": "0.3",
-  "keterangan": "Daftar bahan Robot HP Emon v0.3. yt-dlp, qjs, ytworker, cacert sudah bawaan APK ~5 MB. SDK TeamTalk + Python diunduh otomatis saat aplikasi dibuka, kemajuan tampil tiap 1 persen dan unduhan bisa dilanjutkan kalau putus. Semua dicek SHA-256.",
+  "versi": "0.4",
+  "keterangan": "Daftar bahan Robot HP Emon v0.4. Mesin YouTube Java murni bawaan aplikasi, tanpa Python/yt-dlp besar. Yang diunduh otomatis cuma libTeamTalk5-jni.so sesuai arsitektur HP (zip belasan MB), bukan SDK 137 MB utuh. Kemajuan tampil tiap 1 persen, unduhan bisa resume, SHA-256 dicek. Kalau gagal pop up kegagalan tampil dengan tombol Salin kegagalan.",
   "bahan": {
-    "sdk": {
-      "url": "https://bearware.dk/teamtalksdk/v5.23a/tt5sdk_v5.23a_android.7z",
-      "sha256": ""
+    "jni_arm64-v8a": {
+      "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-arm64-v8a.zip",
+      "sha256": "dd2f43cab61361157236184747073b984a3acd9e4bec5777cb3ebd06c05b4a20"
     },
-    "ytdlp": {
-      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp",
-      "sha256": "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf"
+    "jni_armeabi-v7a": {
+      "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-armeabi-v7a.zip",
+      "sha256": "94725d58b82124e8642908f628109c7ea48e026fe6880f1b685402a8e4c98f59"
     },
-    "python_stdlib": {
-      "url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-stdlib.zip",
-      "sha256": "860d5684cfb30cb4b7ff71dd3ba3f9b352e7a91a7329552e1be7ca87a4ae4cf5"
+    "jni_x86": {
+      "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-x86.zip",
+      "sha256": "f664486a2642fd1581a59fd1aa3f1d9487401ffb9ecff036116fcf303af199c6"
     },
-    "python_arm64-v8a": {
-      "url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-arm64-v8a.zip",
-      "sha256": "399b58d04898f2c7d5f0044e141bdf3818552e538e5f36d06d7fe0bebc298582"
-    },
-    "python_armeabi-v7a": {
-      "url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-armeabi-v7a.zip",
-      "sha256": "7516b90fcb8a5a2df70e5f9899aab7e63fa43efa0455c3ba7b846ae54d70ee2c"
-    },
-    "python_x86_64": {
-      "url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-x86_64.zip",
-      "sha256": "a479a9c74ca9e900f30b6089ffd23a10d74fe7a9f427d967bceddf8f3fe206f1"
-    },
-    "python_x86": {
-      "url": "https://repo1.maven.org/maven2/com/chaquo/python/target/3.11.17-0/target-3.11.17-0-x86.zip",
-      "sha256": "03cc81afd7b7b8063249c871d62c1a26b1776aee3783e7c1cd914ed3b4c1d67c"
-    },
-    "emon": {
-      "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.2/bahan-emon.zip",
-      "sha256": "07b0e1d1924892a9d390649be315df42c6ea13be373c59b69c28c34129b976d6"
+    "jni_x86_64": {
+      "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.4/jni-x86_64.zip",
+      "sha256": "96af1567f07aa6efeca21df78c0a1e6a7a257b8b5fdfc8f2398ed9be1ada7917"
     }
   }
 }

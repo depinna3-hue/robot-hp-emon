@@ -1,6 +1,11 @@
 package id.emon.robothp;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -47,10 +52,69 @@ public class MainActivity extends Activity {
     private static final int REQ_IZIN = 42;
     private final java.util.List<Button> tombolServer = new ArrayList<Button>();
     private final Handler penyegar = new Handler();
+    private int persenDiumumkan = -1;
+    private boolean popupGagalTampil = false;
     private final Runnable segarkan = new Runnable() { public void run() {
         segarkanDaftarServer();
-        penyegar.postDelayed(this, 2000);
+        segarkanStatusBahan();
+        if (RobotService.gagalBelumDibaca && !popupGagalTampil) {
+            RobotService.gagalBelumDibaca = false;
+            String laporan = RobotService.laporanGagal;
+            if (laporan == null || laporan.isEmpty()) laporan = Gagal.baca(MainActivity.this);
+            if (!laporan.isEmpty()) tampilPopupGagal(laporan);
+        }
+        penyegar.postDelayed(this, 1000);
     }};
+
+    private void segarkanStatusBahan() {
+        String st = RobotService.statusBahan;
+        if (st != null && !st.isEmpty() && status != null
+                && !st.equals(status.getText().toString()))
+            status.setText(st);
+        int persen = RobotService.persenBahan;
+        if (RobotService.bahanBerjalan && persen >= 0 && persen % 5 == 0
+                && persen != persenDiumumkan && status != null) {
+            persenDiumumkan = persen;
+            status.announceForAccessibility("Mengunduh bahan " + persen + " persen");
+        }
+    }
+
+    // Pop up kegagalan: sebab persisnya tampil, ada tombol Salin kegagalan
+    // supaya Emon bisa menempel dan mengirimnya ke Luna tanpa menebak-nebak.
+    private void tampilPopupGagal(final String laporan) {
+        if (isFinishing()) return;
+        popupGagalTampil = true;
+        TextView isi = new TextView(this);
+        isi.setText(laporan);
+        isi.setTextIsSelectable(true);
+        isi.setContentDescription(laporan);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        isi.setPadding(pad, pad, pad, pad);
+        ScrollView gulir = new ScrollView(this);
+        gulir.addView(isi);
+        new AlertDialog.Builder(this)
+                .setTitle("Gagal. Ini sebab persisnya")
+                .setView(gulir)
+                .setPositiveButton("Salin kegagalan", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { salinKegagalan(laporan); }
+                })
+                .setNeutralButton("Coba lagi", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { unduhBahanOtomatis(); }
+                })
+                .setNegativeButton("Tutup", null)
+                .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    public void onDismiss(DialogInterface d) { popupGagalTampil = false; }
+                })
+                .show();
+        if (status != null) status.announceForAccessibility(
+                "Gagal. Pop up kegagalan tampil. Ketuk Salin kegagalan lalu kirim ke Luna.");
+    }
+
+    private void salinKegagalan(String laporan) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Kegagalan Robot HP Emon", laporan));
+        pesan("Kegagalan tersalin. Tempel dan kirim ke Luna ya.");
+    }
 
     // key, label, jenis: t=teks n=angka p=sandi
     private static final String[][] KOLOM_ROBOT = {
@@ -110,7 +174,7 @@ public class MainActivity extends Activity {
         gulir.addView(layar);
         setContentView(gulir);
         gambar();
-        penyegar.postDelayed(segarkan, 2000);
+        penyegar.postDelayed(segarkan, 1000);
         // Izin diminta otomatis begitu aplikasi dibuka (penyimpanan, notifikasi,
         // mikrofon). Sesudah dijawab, bahan diunduh otomatis seperti Alfia.
         mintaIzinLaluUnduh();
@@ -179,25 +243,19 @@ public class MainActivity extends Activity {
     private void unduhBahanOtomatis() {
         if (Bahan.siap(this)) {
             if (status != null) status.setText(Bahan.ringkasan(this)
-                    + " Isi profil robot, simpan, lalu tekan Jalankan semua robot aktif.");
+                    + " Ketuk dua kali nama server untuk menghubungkan.");
             return;
         }
-        if (status != null) status.setText("Mengunduh bahan robot otomatis, tunggu ya. "
-                + Bahan.ringkasan(this));
-        new Thread(new Runnable() { public void run() {
-            final boolean ok = Bahan.pastikan(MainActivity.this, new Bahan.Kabar() {
-                public void kabar(final String s) {
-                    runOnUiThread(new Runnable() { public void run() {
-                        if (status != null) status.setText(s);
-                    }});
-                }
-            });
-            runOnUiThread(new Runnable() { public void run() {
-                if (status != null) status.setText(ok
-                        ? "Bahan lengkap, robot siap bunyi. Isi profil robot lalu tekan Jalankan semua robot aktif."
-                        : "Bahan belum lengkap. Cek internet lalu tekan Unduh bahan robot sekarang.");
-            }});
-        }}).start();
+        persenDiumumkan = -1;
+        RobotService.persenBahan = 0;
+        RobotService.statusBahan = "Mengunduh bahan robot otomatis dari GitHub Emon, tunggu ya. "
+                + Bahan.ringkasan(this);
+        if (status != null) status.setText(RobotService.statusBahan);
+        // Unduhan jalan di foreground service + wake lock (pola Alfia),
+        // tidak mati saat layar mati atau pindah aplikasi.
+        Intent i = new Intent(this, RobotService.class);
+        i.setAction(RobotService.AKSI_BAHAN);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
     }
 
     private TextView judul(String s, float ukuran) {
@@ -321,7 +379,7 @@ public class MainActivity extends Activity {
 
         judul("Bahan otomatis (seperti Alfia)", 20);
         TextView info = new TextView(this);
-        info.setText("APK ini kecil, mesin robotnya bawaan aplikasi. Bahan besar diunduh otomatis begitu aplikasi dibuka: SDK TeamTalk dari BearWare, yt-dlp dari GitHub, Python dari Maven Central, dan mesin tambahan dari GitHub Emon. Kemajuan unduhan tampil persennya di status atas. Semua file dicek SHA-256 dan dibongkar otomatis. " + Bahan.ringkasan(this));
+        info.setText("Mesin YouTube bawaan aplikasi, tanpa Python besar. Yang diunduh otomatis begitu aplikasi dibuka cuma mesin TeamTalk sesuai arsitektur HP ini dari GitHub Emon, belasan MB, bukan SDK raksasa. Kemajuan unduhan tampil persennya dan dibacakan tiap 5 persen. Kalau gagal, pop up kegagalan tampil dengan tombol Salin kegagalan. " + Bahan.ringkasan(this));
         layar.addView(info);
         tombol("Unduh bahan robot sekarang", new View.OnClickListener() { public void onClick(View v) {
             unduhBahanOtomatis();
@@ -330,6 +388,16 @@ public class MainActivity extends Activity {
         tombol("Lihat bahan yang sudah terunduh", new View.OnClickListener() { public void onClick(View v) {
             status.setText(Bahan.ringkasan(MainActivity.this)
                     + " Folder bahan: " + Bahan.dir(MainActivity.this).getAbsolutePath());
+        }});
+        tombol("Salin kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
+            String laporan = Gagal.baca(MainActivity.this);
+            if (laporan.isEmpty()) pesan("Belum ada kegagalan tercatat.");
+            else salinKegagalan(laporan);
+        }});
+        tombol("Lihat kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
+            String laporan = Gagal.baca(MainActivity.this);
+            if (laporan.isEmpty()) pesan("Belum ada kegagalan tercatat.");
+            else tampilPopupGagal(laporan);
         }});
 
         judul("Jalankan robot dari HP", 20);
@@ -406,74 +474,6 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Exception ignored) {}
-    }
-
-    private File folderBahan() {
-        File d = new File(getExternalFilesDir(null), "bahan");
-        if (!d.exists()) d.mkdirs();
-        return d;
-    }
-
-    private void unduh(final String url, final String namaFile) {
-        pesan("Mengunduh " + namaFile + " ...");
-        new Thread(new Runnable() { public void run() {
-            try {
-                HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-                con.setConnectTimeout(20000); con.setReadTimeout(60000);
-                con.setRequestProperty("User-Agent", "RobotHpEmon/0.1");
-                int kode = con.getResponseCode();
-                if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode);
-                long total = con.getContentLengthLong();
-                File tujuan = new File(folderBahan(), namaFile);
-                InputStream in = con.getInputStream();
-                FileOutputStream out = new FileOutputStream(tujuan);
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                byte[] buf = new byte[65536]; long dapat = 0; int n; int persenLama = -1;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n); md.update(buf, 0, n); dapat += n;
-                    if (total > 0) {
-                        final int persen = (int) (dapat * 100 / total);
-                        if (persen != persenLama && persen % 10 == 0) {
-                            persenLama = persen;
-                            runOnUiThread(new Runnable() { public void run() {
-                                if (status != null) status.setText("Mengunduh " + namaFile + ": " + persen + " persen");
-                            }});
-                        }
-                    }
-                }
-                in.close(); out.close();
-                StringBuilder hex = new StringBuilder();
-                for (byte bb : md.digest()) hex.append(String.format("%02x", bb));
-                String msg = "Selesai unduh " + namaFile + " (" + (dapat / 1024) + " KB) SHA-256 " + hex;
-                if (namaFile.endsWith(".zip")) msg += ". " + bongkarZip(tujuan);
-                if (namaFile.endsWith(".7z")) msg += ". File 7z SDK tersimpan; pembongkar 7z masuk tahap berikutnya.";
-                final String akhir = msg;
-                runOnUiThread(new Runnable() { public void run() { pesan(akhir); } });
-            } catch (final Exception e) {
-                runOnUiThread(new Runnable() { public void run() {
-                    pesan("Gagal unduh " + namaFile + ": " + e.getMessage());
-                }});
-            }
-        }}).start();
-    }
-
-    private String bongkarZip(File zip) {
-        int jumlah = 0;
-        try {
-            ZipInputStream zin = new ZipInputStream(new java.io.FileInputStream(zip));
-            ZipEntry en;
-            while ((en = zin.getNextEntry()) != null) {
-                if (en.isDirectory()) continue;
-                String nama = new File(en.getName()).getName();
-                File out = new File(folderBahan(), nama);
-                FileOutputStream fos = new FileOutputStream(out);
-                byte[] buf = new byte[65536]; int n;
-                while ((n = zin.read(buf)) > 0) fos.write(buf, 0, n);
-                fos.close(); jumlah++;
-            }
-            zin.close();
-            return "Zip dibongkar: " + jumlah + " file.";
-        } catch (Exception e) { return "Zip gagal dibongkar: " + e.getMessage(); }
     }
 
     @Override protected void onActivityResult(int req, int hasil, Intent data) {
