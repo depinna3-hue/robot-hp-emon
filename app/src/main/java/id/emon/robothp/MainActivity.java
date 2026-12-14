@@ -593,23 +593,28 @@ public class MainActivity extends Activity {
             }
             return hasil;
         }
-        // File .tt TeamTalk (XML)
-        if (t.contains("<teamtalk") || t.contains("<host>") || t.contains("<hostname>")) {
-            JSONObject r = Store.defaultRobot("Robot impor");
-            r.put("nama", ambilTag(t, "name", "Robot impor"));
-            String host = ambilTag(t, "host", "");
-            if (host.isEmpty()) host = ambilTag(t, "hostname", "");
-            r.put("host", host);
-            r.put("tcpport", angkaTag(t, "tcpport", 10333));
-            r.put("udpport", angkaTag(t, "udpport", r.optInt("tcpport", 10333)));
-            r.put("username", ambilTag(t, "username", ""));
-            r.put("password", ambilTag(t, "password", ""));
-            String nick = ambilTag(t, "nickname", "");
-            if (!nick.isEmpty()) r.put("nickname", nick);
-            String ch = ambilTag(t, "channel", "");
-            if (!ch.isEmpty()) r.put("channel", ch);
-            r.put("chanpasswd", ambilTag(t, "chanpassword", ambilTag(t, "channelpassword", "")));
-            hasil.add(r);
+        // File .tt TeamTalk (XML). Format aslinya:
+        // <teamtalk><host><name>..</name><address>host.asli</address>
+        // <tcpport>..</tcpport><udpport>..</udpport><encrypted>..</encrypted>
+        // <auth><username>..</username><password>..</password></auth></host></teamtalk>
+        // Jadi <host> itu WADAH, alamatnya ada di <address>. Satu file bisa
+        // berisi beberapa <host>; tiap host jadi satu robot.
+        String rendah = t.toLowerCase(java.util.Locale.US);
+        if (rendah.contains("<teamtalk") || rendah.contains("<host") || rendah.contains("<address>")
+                || rendah.contains("<hostname>")) {
+            java.util.regex.Matcher blok = java.util.regex.Pattern
+                    .compile("<host[^>]*>(.*?)</host>", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE)
+                    .matcher(t);
+            boolean adaBlok = false;
+            while (blok.find()) {
+                adaBlok = true;
+                JSONObject r = robotDariBlokTt(blok.group(1));
+                if (r != null) hasil.add(r);
+            }
+            if (!adaBlok) {
+                JSONObject r = robotDariBlokTt(t);
+                if (r != null) hasil.add(r);
+            }
         }
         return hasil;
     }
@@ -621,11 +626,43 @@ public class MainActivity extends Activity {
         if (!r.has("host") || r.optString("host").isEmpty()) r.put("host", masuk.optString("hostname", ""));
         return r;
     }
+    private JSONObject robotDariBlokTt(String blok) throws Exception {
+        JSONObject r = Store.defaultRobot("Robot impor");
+        String nama = ambilTag(blok, "name", "Robot impor");
+        // Nama bawaan file .tt sering berakhiran #teamtalkpublish#; buang biar bersih dibaca TalkBack.
+        nama = nama.replaceAll("(?i)#teamtalkpublish#$", "").trim();
+        if (!nama.isEmpty()) r.put("nama", nama);
+        // Alamat asli ada di <address>; <hostname> format lama; <host> teks polos
+        // hanya dipakai kalau isinya bukan XML lagi.
+        String host = ambilTag(blok, "address", "");
+        if (host.isEmpty()) host = ambilTag(blok, "hostname", "");
+        if (host.isEmpty()) {
+            String h = ambilTag(blok, "host", "");
+            if (!h.contains("<")) host = h;
+        }
+        host = host.trim();
+        if (host.isEmpty()) return null;
+        r.put("host", host);
+        r.put("tcpport", angkaTag(blok, "tcpport", 10333));
+        r.put("udpport", angkaTag(blok, "udpport", r.optInt("tcpport", 10333)));
+        r.put("username", ambilTag(blok, "username", ""));
+        r.put("password", ambilTag(blok, "password", ""));
+        String nick = ambilTag(blok, "nickname", "");
+        if (!nick.isEmpty()) r.put("nickname", nick);
+        String ch = ambilTag(blok, "channel", "");
+        if (!ch.isEmpty()) r.put("channel", ch);
+        r.put("chanpasswd", ambilTag(blok, "chanpassword", ambilTag(blok, "channelpassword", "")));
+        return r;
+    }
     private String ambilTag(String xml, String tag, String bawaan) {
         java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("<" + tag + ">(.*?)</" + tag + ">", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE)
+                .compile("<" + tag + "(?:\\s[^>]*)?>(.*?)</" + tag + ">", java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE)
                 .matcher(xml);
-        return m.find() ? m.group(1).trim() : bawaan;
+        if (!m.find()) return bawaan;
+        String v = m.group(1).trim();
+        if (v.startsWith("<![CDATA[") && v.endsWith("]]>")) v = v.substring(9, v.length() - 3).trim();
+        return v.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                .replace("&apos;", "'").replace("&amp;", "&").trim();
     }
     private int angkaTag(String xml, String tag, int bawaan) {
         try { return Integer.parseInt(ambilTag(xml, tag, String.valueOf(bawaan)).trim()); }

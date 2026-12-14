@@ -31,10 +31,10 @@ public class Gagal {
             sb.append("Ruang kosong penyimpanan aplikasi: ").append(bebas).append(" MB\n");
         } catch (Exception ignored) {}
         sb.append("Tahap gagal: ").append(tahap).append("\n");
-        if (rincian != null && !rincian.isEmpty()) sb.append("Rincian: ").append(rincian).append("\n");
+        if (rincian != null && !rincian.isEmpty()) sb.append("Rincian: ").append(sensor(rincian)).append("\n");
         if (e != null) {
             sb.append("Sebab: ").append(e.getClass().getSimpleName());
-            if (e.getMessage() != null) sb.append(": ").append(e.getMessage());
+            if (e.getMessage() != null) sb.append(": ").append(sensor(e.getMessage()));
             sb.append("\n");
             StackTraceElement[] st = e.getStackTrace();
             if (st != null) for (int i = 0; i < Math.min(st.length, 8); i++)
@@ -42,15 +42,15 @@ public class Gagal {
             Throwable sebab = e.getCause();
             if (sebab != null && sebab != e)
                 sb.append("Penyebab bawahnya: ").append(sebab.getClass().getSimpleName())
-                  .append(": ").append(sebab.getMessage()).append("\n");
+                  .append(": ").append(sensor(sebab.getMessage())).append("\n");
         }
         sb.append("Keadaan bahan: ").append(Bahan.ringkasan(c)).append("\n");
         sb.append("--- Log terakhir ---\n");
         String log = Store.readLog(c);
         String[] baris = log.split("\n");
         int mulai = Math.max(0, baris.length - 30);
-        for (int i = mulai; i < baris.length; i++) sb.append(baris[i]).append("\n");
-        String isi = sb.toString();
+        for (int i = mulai; i < baris.length; i++) sb.append(sensor(baris[i])).append("\n");
+        String isi = sensor(sb.toString());
         try {
             FileOutputStream out = new FileOutputStream(file(c));
             out.write(isi.getBytes(StandardCharsets.UTF_8));
@@ -85,7 +85,7 @@ public class Gagal {
                 if (r == null) continue;
                 sb.append("Robot ").append(i + 1).append(": ")
                   .append(r.optString("nama", "Robot"))
-                  .append(", server ").append(r.optString("host", ""))
+                  .append(", server ").append(sensor(r.optString("host", "")))
                   .append(":").append(r.optInt("tcpport", 0))
                   .append(", channel ").append(r.optString("channel", ""))
                   .append(", username ").append(r.optString("username", "").isEmpty() ? "KOSONG" : "terisi")
@@ -98,8 +98,16 @@ public class Gagal {
         sb.append("--- Log terakhir ---\n");
         String[] baris = Store.readLog(c).split("\n");
         int mulai = Math.max(0, baris.length - 30);
-        for (int i = mulai; i < baris.length; i++) sb.append(baris[i]).append("\n");
-        return sb.toString();
+        for (int i = mulai; i < baris.length; i++) sb.append(sensor(baris[i])).append("\n");
+        return sensor(sb.toString());
+    }
+
+    // Sensor kata sandi apa pun bentuknya, termasuk yang nyangkut di XML
+    // mentah profil rusak lama. Laporan tidak pernah berisi kata sandi.
+    public static String sensor(String s) {
+        if (s == null) return "";
+        return s.replaceAll("(?is)<(password|chanpassword|channelpassword)(\\s[^>]*)?>.*?</\\1>",
+                        "<$1>***</$1>");
     }
 
     public static String baca(Context c) {

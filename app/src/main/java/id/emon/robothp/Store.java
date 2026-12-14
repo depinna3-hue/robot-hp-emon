@@ -19,7 +19,11 @@ public class Store {
                 byte[] b = new byte[(int) f.length()];
                 FileInputStream in = new FileInputStream(f);
                 int n = in.read(b); in.close();
-                if (n > 0) return new JSONObject(new String(b, 0, n, StandardCharsets.UTF_8));
+                if (n > 0) {
+                    JSONObject root = new JSONObject(new String(b, 0, n, StandardCharsets.UTF_8));
+                    if (perbaikiProfilRusak(root)) save(c, root);
+                    return root;
+                }
             }
         } catch (Exception ignored) {}
         JSONObject root = new JSONObject();
@@ -30,6 +34,50 @@ public class Store {
             root.put("robots", robots);
         } catch (Exception ignored) {}
         return root;
+    }
+
+    // Profil hasil impor .tt versi lama (v0.5 ke bawah) host-nya berisi XML
+    // mentah <name>..</name><address>host.asli</address>... karena <host> di
+    // file .tt itu wadah. Perbaiki otomatis di tempat: ambil <address>,
+    // port, username, kata sandi dari XML itu, bersihkan nama robotnya.
+    public static boolean perbaikiProfilRusak(JSONObject root) {
+        boolean berubah = false;
+        try {
+            JSONArray robots = root.optJSONArray("robots");
+            if (robots == null) return false;
+            for (int i = 0; i < robots.length(); i++) {
+                JSONObject r = robots.optJSONObject(i);
+                if (r == null) continue;
+                String host = r.optString("host", "");
+                if (!host.contains("<")) continue;
+                String alamat = tagXml(host, "address");
+                if (alamat.isEmpty()) alamat = tagXml(host, "hostname");
+                if (alamat.isEmpty()) continue;
+                r.put("host", alamat);
+                String tcp = tagXml(host, "tcpport");
+                if (!tcp.isEmpty()) try { r.put("tcpport", Integer.parseInt(tcp)); } catch (Exception ignored) {}
+                String udp = tagXml(host, "udpport");
+                if (!udp.isEmpty()) try { r.put("udpport", Integer.parseInt(udp)); } catch (Exception ignored) {}
+                if (r.optString("username", "").isEmpty()) r.put("username", tagXml(host, "username"));
+                if (r.optString("password", "").isEmpty()) r.put("password", tagXml(host, "password"));
+                String nama = r.optString("nama", "").replaceAll("(?i)#teamtalkpublish#$", "").trim();
+                if (!nama.isEmpty()) r.put("nama", nama);
+                berubah = true;
+            }
+        } catch (Exception ignored) {}
+        return berubah;
+    }
+
+    private static String tagXml(String xml, String tag) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("<" + tag + "(?:\\s[^>]*)?>(.*?)</" + tag + ">",
+                        java.util.regex.Pattern.DOTALL | java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(xml);
+        if (!m.find()) return "";
+        String v = m.group(1).trim();
+        if (v.startsWith("<![CDATA[") && v.endsWith("]]>")) v = v.substring(9, v.length() - 3).trim();
+        return v.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                .replace("&apos;", "'").replace("&amp;", "&").trim();
     }
 
     public static void save(Context c, JSONObject root) {
@@ -90,7 +138,7 @@ public class Store {
     public static synchronized void log(Context c, String s) {
         try {
             String line = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
-                    .format(new java.util.Date()) + " " + s + "\n";
+                    .format(new java.util.Date()) + " " + Gagal.sensor(s) + "\n";
             FileOutputStream out = new FileOutputStream(logFile(c), true);
             out.write(line.getBytes(StandardCharsets.UTF_8));
             out.close();

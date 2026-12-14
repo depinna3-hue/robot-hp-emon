@@ -1,12 +1,12 @@
 {
-  "versi": "0.5",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.5. Aplikasi mengecek dan mengunduh pembaruan otomatis begitu dibuka, lalu pop up Pasang tampil. Mesin YouTube Java murni bawaan aplikasi, tanpa Python besar. Yang diunduh otomatis cuma libTeamTalk5-jni.so sesuai arsitektur HP. Tombol Salin kegagalan di paling atas layar, gagal connect dicatat dan pop up-nya tampil.",
+  "versi": "0.6",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.6. Perbaikan impor .tt: alamat server diambil dari <address> (dulu XML mentah masuk ke host sehingga gagal connect), profil lama yang rusak diperbaiki otomatis, kata sandi disensor di laporan kegagalan. Aplikasi mengecek dan mengunduh pembaruan otomatis begitu dibuka.",
   "apk": {
-    "versi": "0.5",
-    "versionCode": 5,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.5/RobotHpEmon.apk",
-    "sha256": "8b96e31a08234d35a6fddeeb55b144b3c607173907655787142e4a0ac6196a3e",
-    "catatan": "Pembaruan otomatis saat aplikasi dibuka, tombol Salin kegagalan di paling atas, pop up kegagalan connect."
+    "versi": "0.6",
+    "versionCode": 6,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.6/RobotHpEmon.apk",
+    "sha256": "5473655f11c85dd134da7c956305380bc67bf8a71d9e6d6615e25cc8a5aba8cf",
+    "catatan": "Perbaikan impor .tt (host dari <address>), profil rusak lama diperbaiki otomatis, sensor kata sandi di laporan."
   },
   "bahan": {
     "jni_arm64-v8a": {
