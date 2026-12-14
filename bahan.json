@@ -1,12 +1,12 @@
 {
-  "versi": "0.11",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.11. Perbaikan streaming nggak bunyi (laporan Emon 15 Des 2026): lagu streaming langsung lewat MediaDataSource kustom yang selalu mengambil potongan Range 256 KB (cara lama extractor mengambil GET polos tanpa Range, ditolak googlevideo HTTP 403, Failed to instantiate extractor). Potongan ditolak 403 dikecilkan separuh. Probe URL sekarang potongan 256 KB, unduhan cadangan 256 KB mengecil separuh saat 403. Pembaruan otomatis jalur API GitHub tetap.",
+  "versi": "0.12",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.12. Perbaikan laporan Emon 15 Des 2026 (v0.10): ping berkala tiap 20 detik supaya sambungan idle tidak diputus server (EV_CON_LOST sesudah 27 menit diam), sambungan hilang sesudah login cukup log + sambung ulang 5 detik tanpa pop up kegagalan, cek pembaruan tidak berhenti sesudah 4x (lanjut tiap 5 menit selama aplikasi terbuka, v0.11 dulu tidak pernah ditawarkan), front-end Piped/Invidious mati dibuang. Streaming Range v0.11 tetap.",
   "apk": {
-    "versi": "0.11",
-    "versionCode": 11,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.11/RobotHpEmon.apk",
-    "sha256": "cee4bf9c941d28c9e5258185415eec4f138287e4871e5bd5a6a8a062a828756f",
-    "catatan": "Streaming lagu diperbaiki: potongan Range 256 KB seperti Alfia/Parekoy, tidak lagi ditolak YouTube 403."
+    "versi": "0.12",
+    "versionCode": 12,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.12/RobotHpEmon.apk",
+    "sha256": "a79cd6fc6c5b4c9b1eb379985acd55fd91c74a485a97d1b60a671e26e098a289",
+    "catatan": "Sambungan tidak putus saat diam (ping berkala), sambung ulang otomatis cepat, cek pembaruan jalan terus tiap 5 menit."
   },
   "bahan": {
     "jni_arm64-v8a": {

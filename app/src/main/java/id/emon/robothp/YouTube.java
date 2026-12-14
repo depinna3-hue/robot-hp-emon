@@ -260,7 +260,7 @@ public class YouTube {
 
     private static JSONObject getJson(String url) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-        con.setConnectTimeout(8000); con.setReadTimeout(12000);
+        con.setConnectTimeout(5000); con.setReadTimeout(8000);
         con.setRequestProperty("User-Agent", "Mozilla/5.0");
         int kode = con.getResponseCode();
         if (kode < 200 || kode >= 300) throw new Exception("HTTP " + kode);
@@ -273,9 +273,11 @@ public class YouTube {
     }
 
     private static Stream ambilFrontEnd(String videoId, StringBuilder sebab) {
+        // Instance mati dibuang (laporan Emon 15 Des 2026: api.piped.yt
+        // dan piped-api.garudalinux.org DNS gagal, sisanya 525/410).
         String[] piped = {
-            "https://pipedapi.kavin.rocks", "https://api.piped.yt",
-            "https://pipedapi.adminforge.de", "https://piped-api.garudalinux.org"};
+            "https://pipedapi.kavin.rocks",
+            "https://pipedapi.adminforge.de"};
         for (String base : piped) {
             try {
                 JSONObject resp = getJson(base + "/streams/" + videoId);
@@ -299,7 +301,7 @@ public class YouTube {
         }
         String[] inv = {
             "https://inv.nadeko.net", "https://invidious.nerdvpn.de",
-            "https://yt.artemislena.eu", "https://invidious.privacyredirect.com"};
+            "https://yt.artemislena.eu"};
         for (String base : inv) {
             try {
                 JSONObject resp = getJson(base + "/api/v1/videos/" + videoId);

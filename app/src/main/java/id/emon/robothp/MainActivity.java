@@ -212,14 +212,16 @@ public class MainActivity extends Activity {
                 if (!otomatis) pesan(pesanTeks);
                 else {
                     // Manifest bisa masih salinan cache sesaat sesudah versi
-                    // baru rilis: cek ulang sendiri tiap 70 detik (maks 4x)
-                    // supaya pop up pembaruan tetap tampil tanpa membuka ulang.
-                    if (cekUlangOtomatis < 4) {
-                        cekUlangOtomatis++;
-                        penyegar.postDelayed(new Runnable() { public void run() {
-                            if (!isFinishing()) cekPembaruan(true);
-                        }}, 70000);
-                    }
+                    // baru rilis: cek ulang sendiri tiap 70 detik (4x), lalu
+                    // tiap 5 menit selama aplikasi terbuka. v0.12: dulu cek
+                    // berhenti total sesudah 4x, jadi v0.11 yang rilis
+                    // semenit sesudah cek terakhir tidak pernah ditawarkan
+                    // walau aplikasi terbuka semalaman (laporan Emon).
+                    cekUlangOtomatis++;
+                    final long jedaCek = cekUlangOtomatis <= 4 ? 70000 : 300000;
+                    penyegar.postDelayed(new Runnable() { public void run() {
+                        if (!isFinishing()) cekPembaruan(true);
+                    }}, jedaCek);
                     Store.log(MainActivity.this, pesanTeks);
                     if (status != null) status.setText(pesanTeks
                             + " Impor dokumen robot atau tambah robot baru, lalu ketuk dua kali nama server untuk menghubungkan.");

@@ -95,40 +95,59 @@ public class RobotEngine {
         try { if (tt != null) { tt.disconnect(); tt.close(); } } catch (Throwable ignored) {}
     }
 
+    // v0.12 (laporan Emon 15 Des 2026 01.04): sambungan hilang sesudah
+    // idle ~27 menit. Sebabnya tidak pernah ada ping berkala, jadi
+    // server/NAT memutus sambungan diam. Sekarang doPing tiap 20 detik.
+    // Sambungan hilang sesudah login berhasil bukan kegagalan fatal:
+    // cukup log + sambung ulang cepat 5 detik, pop up kegagalan hanya
+    // kalau 3x berturut-turut gagal tanpa pernah login.
+    private volatile boolean pernahLogin = false;
+    private volatile int gagalBerturut = 0;
+
     private void kerja() {
         while (jalan) {
+            boolean loginSesiIni = false;
             try {
-                sambungDanLayani();
+                loginSesiIni = sambungDanLayani();
             } catch (Throwable e) {
                 log("Error: " + e.getMessage());
-                RobotService.catatGagal(Gagal.simpan(ctx,
-                        "menghubungkan robot " + nama, e,
-                        "Server: " + cfg.optString("host", "") + ":" + cfg.optInt("tcpport", 0)));
+                if (gagalBerturut >= 3)
+                    RobotService.catatGagal(Gagal.simpan(ctx,
+                            "menghubungkan robot " + nama, e,
+                            "Server: " + cfg.optString("host", "") + ":" + cfg.optInt("tcpport", 0)));
             }
+            if (loginSesiIni) gagalBerturut = 0; else gagalBerturut++;
             if (jalan) {
-                log("Sambungan putus, coba lagi 15 detik...");
-                for (int i = 0; i < 15 && jalan; i++) tidur(1000);
+                int tunggu = loginSesiIni ? 5 : 15;
+                log("Sambungan putus, coba lagi " + tunggu + " detik...");
+                for (int i = 0; i < tunggu && jalan; i++) tidur(1000);
             }
         }
         setKeadaan("terputus"); log("Robot berhenti.");
     }
 
-    private void sambungDanLayani() throws Exception {
+    private boolean sambungDanLayani() throws Exception {
         TeamTalk5.libraryPath = Bahan.libTeamTalk(ctx).getAbsolutePath();
         TeamTalk5.loadLibrary();
         tt = new TeamTalk5();
         String host = cfg.optString("host", "").trim();
         int tcp = cfg.optInt("tcpport", 10333);
         int udp = cfg.optInt("udpport", tcp);
-        if (host.isEmpty()) { catatGagalConnect("menghubungkan", "Alamat server masih kosong."); tidur(60000); return; }
+        if (host.isEmpty()) { catatGagalConnect("menghubungkan", "Alamat server masih kosong."); tidur(60000); return false; }
         setKeadaan("menyambung"); log("Menyambung ke " + host + ":" + tcp + " (" + Bahan.abi() + ")...");
         if (!tt.connect(host, tcp, udp, 0, 0, false)) {
             catatGagalConnect("menghubungkan", "Gagal mulai sambungan ke " + host + ":" + tcp + ".");
-            return;
+            return false;
         }
         boolean sudahLogin = false;
         boolean sudahJoin = false;
+        long pingTerakhir = System.currentTimeMillis();
         while (jalan) {
+            // Ping berkala supaya sambungan idle tidak diputus server/NAT.
+            if (System.currentTimeMillis() - pingTerakhir >= 20000) {
+                pingTerakhir = System.currentTimeMillis();
+                try { tt.doPing(); } catch (Throwable ignored) {}
+            }
             TTMessage msg = new TTMessage();
             boolean ada = tt.getMessage(msg, 1000);
             if (!ada) continue;
@@ -141,13 +160,21 @@ public class RobotEngine {
             } else if (ev == EV_CON_FAILED) {
                 setKeadaan("gagal menyambung");
                 catatGagalConnect("menghubungkan", "Sambungan ke server gagal (EV_CON_FAILED). Cek alamat server, port, dan jaringan HP.");
-                return;
+                return sudahLogin;
             } else if (ev == EV_CON_LOST) {
                 setKeadaan("sambungan hilang");
-                catatGagalConnect("menghubungkan", "Sambungan ke server hilang (EV_CON_LOST).");
-                return;
+                // Sesudah login berhasil ini cuma putus sesaat: log saja,
+                // kerja() menyambung ulang 5 detik. Pop up kegagalan hanya
+                // kalau belum pernah login dan sudah gagal berulang.
+                if (sudahLogin) log("Sambungan ke server hilang, menyambung ulang...");
+                else if (gagalBerturut >= 2)
+                    catatGagalConnect("menghubungkan", "Sambungan ke server hilang (EV_CON_LOST) berulang kali. Cek jaringan HP.");
+                else log("Sambungan ke server hilang (EV_CON_LOST), coba lagi...");
+                return sudahLogin;
             } else if (ev == EV_MYSELF_LOGGEDIN) {
                 sudahLogin = true;
+                pernahLogin = true;
+                gagalBerturut = 0;
                 gagalConnectDicatat = false;
                 setKeadaan("terhubung"); log("Login berhasil. ID saya " + tt.getMyUserID());
                 String status = cfg.optString("status", "");
@@ -176,6 +203,7 @@ public class RobotEngine {
             }
             if (sudahLogin && !sudahJoin) { joinChannel(); sudahJoin = true; }
         }
+        return sudahLogin;
     }
 
     private void joinChannel() {
