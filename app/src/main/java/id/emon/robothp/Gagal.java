@@ -60,11 +60,51 @@ public class Gagal {
         return isi;
     }
 
+    // Laporan segar untuk tombol Salin/Lihat kegagalan terakhir.
+    // v0.14 (keluhan Emon 15 Des 2026 pagi): dulu tombol salin cuma membaca
+    // file kegagalan-terakhir.txt, jadi sesudah pembaruan terpasang yang
+    // tersalin tetap laporan LAMA versi sebelumnya (01.04, v0.10) selama
+    // belum ada kegagalan baru yang menimpanya. Sekarang laporan selalu
+    // dibuat SEKARANG saat tombol diketuk: waktu dan versi paling atas
+    // selalu yang terbaru, log terakhir yang terbaru, dan kegagalan lama
+    // (kalau masih ada) hanya tampil sebagai sub-bagian berlabel jelas.
+    public static String laporanSegar(Context c) {
+        return diagnostik(c);
+    }
+
+    // Buang laporan kegagalan dari versi aplikasi lain. Laporan v0.10
+    // tidak relevan lagi sesudah v0.14 terpasang dan cuma membingungkan
+    // saat disalin. Dipanggil tiap aplikasi dibuka.
+    public static synchronized void bersihkanBilaVersiBerubah(Context c) {
+        try {
+            String isi = baca(c);
+            if (isi.isEmpty()) return;
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\\(kode (\\d+)\\)").matcher(isi);
+            int kodeLaporan = m.find() ? Integer.parseInt(m.group(1)) : -1;
+            int kodeSekarang = Update.versiKode(c);
+            if (kodeLaporan != kodeSekarang) {
+                hapus(c);
+                Store.log(c, "Laporan kegagalan lama versi kode " + kodeLaporan
+                        + " dibuang sesudah pembaruan ke versi kode " + kodeSekarang
+                        + ", supaya salinan berikutnya laporan terbaru.");
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // Kegagalan lama sudah teratasi (login berhasil / lagu bunyi):
+    // buang laporannya supaya tidak tersalin lagi sebagai laporan lama.
+    public static synchronized void hapus(Context c) {
+        try { file(c).delete(); } catch (Exception ignored) {}
+        RobotService.laporanGagal = "";
+    }
+
     // Laporan diagnostik selalu bisa disalin walau belum ada kegagalan
     // tercatat, supaya Emon tidak pernah ketemu jalan buntu. Tanpa kata sandi.
     public static String diagnostik(Context c) {
         StringBuilder sb = new StringBuilder();
-        sb.append("LAPORAN DIAGNOSTIK ROBOT HP EMON\n");
+        sb.append("LAPORAN TERBARU ROBOT HP EMON\n");
+        sb.append("Catatan: laporan ini dibuat sekarang saat tombol salin diketuk, bukan laporan lama.\n");
         sb.append("Waktu: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append("\n");
         sb.append("Versi aplikasi: ").append(Update.versiNama(c))
           .append(" (kode ").append(Update.versiKode(c)).append(")\n");
@@ -94,10 +134,14 @@ public class Gagal {
             }
         } catch (Exception ignored) {}
         String gagal = baca(c);
-        if (!gagal.isEmpty()) sb.append("--- Kegagalan terakhir tercatat ---\n").append(gagal);
+        if (!gagal.isEmpty())
+            sb.append("--- Kegagalan terakhir tercatat (bisa jadi sudah lama, lihat waktu di dalamnya) ---\n")
+              .append(gagal);
+        else
+            sb.append("Kegagalan terakhir tercatat: tidak ada. Kalau ada yang gagal, sebabnya ada di log terakhir di bawah.\n");
         sb.append("--- Log terakhir ---\n");
         String[] baris = Store.readLog(c).split("\n");
-        int mulai = Math.max(0, baris.length - 30);
+        int mulai = Math.max(0, baris.length - 40);
         for (int i = mulai; i < baris.length; i++) sb.append(sensor(baris[i])).append("\n");
         return sensor(sb.toString());
     }
@@ -116,8 +160,11 @@ public class Gagal {
             if (!f.exists() || f.length() == 0) return "";
             byte[] b = new byte[(int) Math.min(f.length(), 30000)];
             FileInputStream in = new FileInputStream(f);
-            int n = in.read(b); in.close();
-            return n > 0 ? new String(b, 0, n, StandardCharsets.UTF_8) : "";
+            int total = 0, n;
+            while (total < b.length && (n = in.read(b, total, b.length - total)) > 0)
+                total += n;
+            in.close();
+            return total > 0 ? new String(b, 0, total, StandardCharsets.UTF_8) : "";
         } catch (Exception e) { return ""; }
     }
 }

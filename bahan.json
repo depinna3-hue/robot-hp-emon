@@ -1,12 +1,12 @@
 {
-  "versi": "0.13",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.13. Perbaikan laporan Emon 15 Des 2026 (v0.10): ping berkala tiap 20 detik supaya sambungan idle tidak diputus server (EV_CON_LOST sesudah 27 menit diam), sambungan hilang sesudah login cukup log + sambung ulang 5 detik tanpa pop up palsu, cek pembaruan lanjut tiap 5 menit selama aplikasi terbuka (v0.11 dulu tidak pernah ditawarkan), log gagal putar/cari musik WAJIB tampil pop up Salin kegagalan + peminta dikabari lewat PM, front-end mati dibuang. Streaming Range v0.11 tetap.",
+  "versi": "0.14",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.14. Perbaikan salin laporan lama (keluhan Emon 15 Des 2026 pagi): tombol Salin/Lihat kegagalan terakhir selalu membuat laporan segar sekarang (waktu + versi + log terbaru di paling atas), laporan kegagalan dari versi lama dibuang otomatis saat aplikasi dibuka sesudah pembaruan, dan sesudah menyalin aplikasi menyebutkan jam + versi yang tersalin. Streaming Range, ping berkala, cek pembaruan tiap 5 menit, log gagal musik wajib tetap.",
   "apk": {
-    "versi": "0.13",
-    "versionCode": 13,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.13/RobotHpEmon.apk",
-    "sha256": "e92e7c67c0e1c64349db59ae9b1f1671dd78dcfbd06286c5017bf1d3b5ca8213",
-    "catatan": "Sambungan tidak putus saat diam, sambung ulang otomatis, cek pembaruan jalan terus, gagal putar musik wajib tampil log salin kegagalan."
+    "versi": "0.14",
+    "versionCode": 14,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.14/RobotHpEmon.apk",
+    "sha256": "4817aef8962502b639976a85aed575d3ff3a1a71b470ad35d4de8ff51e6e7385",
+    "catatan": "Salin kegagalan selalu laporan terbaru sekarang, laporan lama versi sebelumnya dibuang otomatis."
   },
   "bahan": {
     "jni_arm64-v8a": {

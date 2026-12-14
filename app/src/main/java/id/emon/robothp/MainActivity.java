@@ -118,7 +118,12 @@ public class MainActivity extends Activity {
     private void salinKegagalan(String laporan) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Kegagalan Robot HP Emon", laporan));
-        pesan("Kegagalan tersalin. Tempel dan kirim ke Luna ya.");
+        // Sebut waktu + versi yang tersalin supaya Emon dengar sendiri
+        // ini laporan terbaru, bukan laporan lama (keluhan 15 Des 2026).
+        String jam = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                .format(new java.util.Date());
+        pesan("Laporan terbaru tersalin jam " + jam + ", versi aplikasi "
+                + Update.versiNama(this) + ". Tempel dan kirim ke Luna ya.");
     }
 
     // key, label, jenis: t=teks n=angka p=sandi
@@ -170,6 +175,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Laporan kegagalan dari versi lama dibuang: sesudah pembaruan
+        // terpasang, salinan harus laporan versi sekarang, bukan yang lama.
+        Gagal.bersihkanBilaVersiBerubah(this);
         root = Store.load(this);
         ScrollView gulir = new ScrollView(this);
         layar = new LinearLayout(this);
@@ -415,17 +423,14 @@ public class MainActivity extends Activity {
         layar.addView(status);
 
         // Tombol salin kegagalan di paling atas, hal pertama yang ketemu
-        // TalkBack sesudah status. Selalu bisa menyalin laporan diagnostik
-        // walau belum ada kegagalan tercatat.
+        // TalkBack sesudah status. v0.14: SELALU laporan segar dibuat
+        // sekarang (waktu + versi + log terbaru), tidak pernah menyalin
+        // file laporan lama apa adanya lagi.
         tombol("Salin kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
-            String laporan = Gagal.baca(MainActivity.this);
-            if (laporan.isEmpty()) laporan = Gagal.diagnostik(MainActivity.this);
-            salinKegagalan(laporan);
+            salinKegagalan(Gagal.laporanSegar(MainActivity.this));
         }});
         tombol("Lihat kegagalan terakhir", new View.OnClickListener() { public void onClick(View v) {
-            String laporan = Gagal.baca(MainActivity.this);
-            if (laporan.isEmpty()) laporan = Gagal.diagnostik(MainActivity.this);
-            tampilPopupGagal(laporan);
+            tampilPopupGagal(Gagal.laporanSegar(MainActivity.this));
         }});
         tombol("Cek pembaruan aplikasi sekarang", new View.OnClickListener() { public void onClick(View v) {
             pesan("Mengecek pembaruan aplikasi, kalau ada yang baru langsung diunduh otomatis.");
