@@ -1,12 +1,12 @@
 {
-  "versi": "0.15",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.15. Dari laporan Emon 15 Des 2026 06.56 (v0.14): klien YouTube VISIONOS -> ANDROID_VR -> ANDROID -> IOS (jalur tanpa PO token dulu), front-end Piped/Invidious mati dibuang dari jalur tiap calon, probe Range bertingkat 256/128/64/32 KB dan potongan yang lolos diteruskan ke streaming, watchdog bunyi 20 detik (tidak ada frame pertama / frame baru di tengah lagu = gagal tercatat pop up Salin kegagalan, lanjut calon berikutnya), log wajib tahap musik: URL audio ketemu dari klien apa, extractor terbuka, blok suara pertama terkirim, frame sesudah 5 detik, lagu selesai/berhenti perintah.",
+  "versi": "0.16",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon v0.16. Dari laporan Emon 15 Des 2026 07.17 v0.15 frame terkirim tapi belum ada suara: suara sekarang SELALU dikirim 48000 Hz stereo (resample dari sample rate lagu, kemarin 22050 Hz mentah) seperti robot Rust yang terbukti bunyi; hasil insertAudioBlock dicek dan dicatat (dulu dibuang, log bilang terkirim walau SDK menolak); keras puncak suara diukur dan dicatat sesudah 5 detik, hening total = gagal tercatat; format keluaran decoder dicatat dan PCM float diubah ke 16-bit; volume robot dicatat di log.",
   "apk": {
-    "versi": "0.15",
-    "versionCode": 15,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.15/RobotHpEmon.apk",
-    "sha256": "7bda040db8870b3231718075b2edde9e507b46f10a6b1b8a56fca94670e6123d",
-    "catatan": "Klien VisionOS, watchdog bunyi 20 detik, log frame suara terkirim, probe Range bertingkat."
+    "versi": "0.16",
+    "versionCode": 16,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.16/RobotHpEmon.apk",
+    "sha256": "a878c60eece9ca5d678faef340cbf7af1fff115b57a2c3de87da3120c747407e",
+    "catatan": "Suara dikirim 48000 Hz stereo, hasil insertAudioBlock dicek, keras puncak dicatat."
   },
   "bahan": {
     "jni_arm64-v8a": {

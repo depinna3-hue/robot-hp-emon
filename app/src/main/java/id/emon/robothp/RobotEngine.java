@@ -435,7 +435,8 @@ public class RobotEngine {
         putarExtractor(ex);
     }
 
-    // Decode audio pakai decoder HP, kirim PCM ke channel 20ms per blok.
+    // Decode audio pakai decoder HP, resample ke 48000 Hz stereo,
+    // kirim PCM ke channel 20ms per blok (960 frame).
     private void putarExtractor(MediaExtractor ex) throws Exception {
         frameTerakhir = 0;
         int trek = -1;
@@ -454,29 +455,36 @@ public class RobotEngine {
                 ? format.getLong(MediaFormat.KEY_DURATION) / 1000000L : -1;
         log("Extractor terbuka: " + mime + ", " + sampleRate + " Hz, "
                 + channels + " channel, durasi "
-                + (durasiDtk >= 0 ? durasiDtk + " detik" : "tidak diketahui"));
+                + (durasiDtk >= 0 ? durasiDtk + " detik" : "tidak diketahui")
+                + ", volume robot " + volume
+                + ". Dikirim sebagai 48000 Hz stereo.");
         if (tt == null) { ex.release(); throw new Exception(
                 "Robot belum terhubung ke server, suara tidak bisa dikirim."); }
         MediaCodec codec = MediaCodec.createDecoderByType(mime);
         codec.configure(format, null, null, 0);
         codec.start();
-        if (tt != null) tt.enableVoiceTransmission(true);
+        boolean tx = tt.enableVoiceTransmission(true);
+        log("Voice transmission diaktifkan: " + tx);
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean masukSelesai = false;
         boolean keluarSelesai = false;
         long mulaiNs = System.nanoTime();
-        long frameTerkirim = 0;
-        // v0.15 watchdog + log frame suara (laporan Emon 15 Des 2026
-        // 06.56: "Streaming langsung" mulai tapi tidak ada bukti suara
-        // benar-benar terkirim, decoder macet bisa menggantung diam).
+        long frameTerkirim = 0; // frame 48kHz
         long frameTerakhirMs = System.currentTimeMillis();
         boolean logBlokPertama = false;
         boolean logLimaDetik = false;
-        byte[] sisa = new byte[0];
+        int outRate = sampleRate;
+        int outChannels = channels;
+        int outEncoding = 2; // PCM 16-bit
+        Resample48k resampler = new Resample48k(outRate, outChannels);
+        byte[] siap = new byte[0]; // PCM 48k stereo menunggu dikirim
+        int blokGagalInsert = 0;
+        int blokBerhasilInsert = 0;
+        int peak = 0;
         try {
             while (jalan && !berhentiLagu && !keluarSelesai) {
                 if (jeda) { tidur(200); mulaiNs = System.nanoTime()
-                        - frameTerkirim * 1000000000L / sampleRate;
+                        - frameTerkirim * 1000000000L / 48000;
                         frameTerakhirMs = System.currentTimeMillis(); continue; }
                 if (System.currentTimeMillis() - frameTerakhirMs > 20000) {
                     String sebab = frameTerkirim == 0
@@ -503,59 +511,105 @@ public class RobotEngine {
                     }
                 }
                 int outIdx = codec.dequeueOutputBuffer(info, 10000);
-                if (outIdx >= 0) {
+                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat of = codec.getOutputFormat();
+                    if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE))
+                        outRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                    if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT))
+                        outChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    if (of.containsKey("pcm-encoding"))
+                        outEncoding = of.getInteger("pcm-encoding");
+                    log("Format keluaran decoder: " + outRate + " Hz, "
+                            + outChannels + " channel, pcm-encoding "
+                            + outEncoding + " (2=16-bit, 4=float)");
+                    resampler = new Resample48k(outRate, outChannels);
+                } else if (outIdx >= 0) {
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0)
                         keluarSelesai = true;
                     ByteBuffer buf = codec.getOutputBuffer(outIdx);
                     if (buf != null && info.size > 0) {
                         buf.position(info.offset);
                         buf.limit(info.offset + info.size);
-                        byte[] pcm = new byte[info.size];
-                        buf.get(pcm);
-                        // Gabung sisa blok sebelumnya, potong per 20ms.
-                        byte[] gabung = new byte[sisa.length + pcm.length];
-                        System.arraycopy(sisa, 0, gabung, 0, sisa.length);
-                        System.arraycopy(pcm, 0, gabung, sisa.length, pcm.length);
-                        int frameBytes = channels * 2;
-                        int blokFrames = sampleRate / 50; // 20ms
-                        int blokBytes = blokFrames * frameBytes;
+                        byte[] mentah = new byte[info.size];
+                        buf.get(mentah);
+                        byte[] pcm16 = mentah;
+                        if (outEncoding == 4) { // PCM float -> 16-bit
+                            int n = mentah.length / 4;
+                            pcm16 = new byte[n * 2];
+                            ByteBuffer fb = ByteBuffer.wrap(mentah)
+                                    .order(ByteOrder.LITTLE_ENDIAN);
+                            ByteBuffer ob = ByteBuffer.wrap(pcm16)
+                                    .order(ByteOrder.LITTLE_ENDIAN);
+                            for (int i = 0; i < n; i++) {
+                                float v = fb.getFloat(i * 4);
+                                int s16 = (int) (v * 32767f);
+                                if (s16 > 32767) s16 = 32767;
+                                if (s16 < -32768) s16 = -32768;
+                                ob.putShort(i * 2, (short) s16);
+                            }
+                        }
+                        byte[] hasil48 = resampler.ubah(pcm16);
+                        byte[] gabung = new byte[siap.length + hasil48.length];
+                        System.arraycopy(siap, 0, gabung, 0, siap.length);
+                        System.arraycopy(hasil48, 0, gabung, siap.length, hasil48.length);
+                        int blokBytes = 960 * 2 * 2; // 20ms 48k stereo 16-bit
                         int posisi = 0;
                         while (posisi + blokBytes <= gabung.length
                                 && jalan && !berhentiLagu) {
                             while (jeda && jalan && !berhentiLagu) {
                                 tidur(200);
                                 mulaiNs = System.nanoTime()
-                                        - frameTerkirim * 1000000000L / sampleRate;
+                                        - frameTerkirim * 1000000000L / 48000;
                                 frameTerakhirMs = System.currentTimeMillis();
                             }
                             byte[] blok = new byte[blokBytes];
                             System.arraycopy(gabung, posisi, blok, 0, blokBytes);
                             posisi += blokBytes;
-                            kirimBlok(blok, blokFrames, channels, sampleRate);
-                            frameTerkirim += blokFrames;
+                            // Ukur keras suara sebelum dikirim.
+                            for (int i = 0; i + 1 < blok.length; i += 2) {
+                                int v = (blok[i] & 0xff) | (blok[i + 1] << 8);
+                                if (v > 32767) v -= 65536;
+                                int av = Math.abs(v);
+                                if (av > peak) peak = av;
+                            }
+                            boolean ok = kirimBlok(blok);
+                            if (ok) blokBerhasilInsert++; else blokGagalInsert++;
+                            frameTerkirim += 960;
                             frameTerakhir = frameTerkirim;
                             frameTerakhirMs = System.currentTimeMillis();
                             if (!logBlokPertama) {
                                 logBlokPertama = true;
-                                log("Blok suara pertama terkirim ke channel ("
-                                        + blokFrames + " frame, " + sampleRate
-                                        + " Hz, " + channels + " channel)");
+                                log("Blok suara pertama dikirim 48000 Hz stereo, "
+                                        + "insertAudioBlock="
+                                        + (ok ? "BERHASIL" : "DITOLAK SDK"));
                             }
-                            if (!logLimaDetik
-                                    && frameTerkirim >= (long) sampleRate * 5) {
+                            if (blokBerhasilInsert == 0 && blokGagalInsert >= 50)
+                                throw new Exception("SDK TeamTalk menolak semua "
+                                        + "blok suara (insertAudioBlock=false 50x). "
+                                        + "Robot mungkin belum masuk channel "
+                                        + "atau tidak punya izin transmit suara.");
+                            if (!logLimaDetik && frameTerkirim >= 48000L * 5) {
                                 logLimaDetik = true;
-                                log("Suara terkirim sesudah 5 detik: "
-                                        + frameTerkirim + " frame, lagu: "
+                                double db = peak > 0
+                                        ? 20 * Math.log10(peak / 32768.0) : -99;
+                                log("Suara sesudah 5 detik: frame " + frameTerkirim
+                                        + ", blok diterima SDK " + blokBerhasilInsert
+                                        + ", ditolak " + blokGagalInsert
+                                        + ", keras puncak " + peak + " ("
+                                        + String.format("%.1f", db) + " dB), lagu: "
                                         + laguSekarang);
+                                if (peak == 0)
+                                    throw new Exception("Hasil decode hening total "
+                                            + "(peak 0) sesudah 5 detik, decoder "
+                                            + "mengeluarkan suara kosong.");
                             }
-                            // Jaga tempo realtime.
-                            long targetNs = mulaiNs + frameTerkirim * 1000000000L / sampleRate;
+                            long targetNs = mulaiNs + frameTerkirim * 1000000000L / 48000;
                             long tungguMs = (targetNs - System.nanoTime()) / 1000000L;
                             if (tungguMs > 2) tidur(Math.min(tungguMs, 100));
                         }
                         int sisaPanjang = gabung.length - posisi;
-                        sisa = new byte[sisaPanjang];
-                        System.arraycopy(gabung, posisi, sisa, 0, sisaPanjang);
+                        siap = new byte[sisaPanjang];
+                        System.arraycopy(gabung, posisi, siap, 0, sisaPanjang);
                     }
                     codec.releaseOutputBuffer(outIdx, false);
                 }
@@ -563,20 +617,31 @@ public class RobotEngine {
         } finally {
             if (berhentiLagu)
                 log("Lagu berhenti karena perintah, frame terkirim "
-                        + frameTerkirim);
+                        + frameTerkirim + ", blok diterima SDK "
+                        + blokBerhasilInsert + ", ditolak " + blokGagalInsert
+                        + ", keras puncak " + peak);
             else if (keluarSelesai)
-                log("Lagu selesai, frame terkirim " + frameTerkirim);
+                log("Lagu selesai, frame terkirim " + frameTerkirim
+                        + ", blok diterima SDK " + blokBerhasilInsert
+                        + ", ditolak " + blokGagalInsert
+                        + ", keras puncak " + peak);
             try { codec.stop(); } catch (Exception ignored) {}
             try { codec.release(); } catch (Exception ignored) {}
             ex.release();
         }
     }
 
-    private void kirimBlok(byte[] pcm, int frames, int channels, int sampleRate) {
-        if (tt == null) return;
+    // v0.16 (laporan Emon 15 Des 2026 07.17: frame terkirim tapi
+    // "belum ada suara"): blok sekarang SELALU 48000 Hz stereo seperti
+    // robot Rust yang terbukti bunyi (ffmpeg -ac 2 -ar 48000), bukan
+    // sample rate mentah lagu (kemarin 22050 Hz). Hasil insertAudioBlock
+    // dicek: dulu nilai boolean-nya dibuang, jadi log bilang "terkirim"
+    // walau SDK menolak bloknya diam-diam.
+    private boolean kirimBlok(byte[] pcm48kStereo) {
+        if (tt == null) return false;
         if (volume != 100) {
-            ByteBuffer bb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN);
-            for (int i = 0; i + 1 < pcm.length; i += 2) {
+            ByteBuffer bb = ByteBuffer.wrap(pcm48kStereo).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i + 1 < pcm48kStereo.length; i += 2) {
                 int s = bb.getShort(i);
                 s = s * volume / 100;
                 if (s > 32767) s = 32767;
@@ -585,15 +650,65 @@ public class RobotEngine {
             }
         }
         AudioBlock blok = new AudioBlock();
-        blok.lpRawAudio = pcm;
-        blok.nSamples = frames;
-        blok.nChannels = channels;
-        blok.nSampleRate = sampleRate;
+        blok.lpRawAudio = pcm48kStereo;
+        blok.nSamples = 960; // 20ms di 48000 Hz
+        blok.nChannels = 2;
+        blok.nSampleRate = 48000;
         blok.nStreamID = 0;
         blok.uStreamTypes = 1; // STREAMTYPE_VOICE
         blok.uSampleIndex = sampleIndex;
-        sampleIndex += frames;
-        tt.insertAudioBlock(blok);
+        sampleIndex += 960;
+        return tt.insertAudioBlock(blok);
+    }
+
+    // Resampler streaming ke 48000 Hz stereo (interpolasi linear,
+    // fase dijaga antar potongan decode supaya tidak putus-putus).
+    private static class Resample48k {
+        private final int rateSumber;
+        private final int channelSumber;
+        private short[] sisa = new short[0]; // stereo interleaved
+        private double posisi = 0; // posisi baca dalam frame sisa
+        Resample48k(int rateSumber, int channelSumber) {
+            this.rateSumber = rateSumber;
+            this.channelSumber = Math.max(1, channelSumber);
+        }
+        // pcm16 interleaved -> byte 48k stereo (bisa kosong kalau
+        // potongannya belum cukup untuk interpolasi).
+        byte[] ubah(byte[] pcm) {
+            int frames = pcm.length / (2 * channelSumber);
+            short[] stereo = new short[sisa.length + frames * 2];
+            System.arraycopy(sisa, 0, stereo, 0, sisa.length);
+            ByteBuffer bb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN);
+            int w = sisa.length;
+            for (int f = 0; f < frames; f++) {
+                short kiri = bb.getShort((f * channelSumber) * 2);
+                short kanan = channelSumber >= 2
+                        ? bb.getShort((f * channelSumber + 1) * 2) : kiri;
+                stereo[w++] = kiri; stereo[w++] = kanan;
+            }
+            int totalFrames = stereo.length / 2;
+            double langkah = (double) rateSumber / 48000.0;
+            java.io.ByteArrayOutputStream keluar = new java.io.ByteArrayOutputStream();
+            ByteBuffer ob = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
+            while (posisi + 1 < totalFrames) {
+                int i = (int) posisi;
+                double frac = posisi - i;
+                for (int c = 0; c < 2; c++) {
+                    int a = stereo[i * 2 + c];
+                    int b = stereo[(i + 1) * 2 + c];
+                    int v = (int) Math.round(a + (b - a) * frac);
+                    ob.clear(); ob.putShort((short) v);
+                    keluar.write(ob.array(), 0, 2);
+                }
+                posisi += langkah;
+            }
+            int buang = Math.min((int) posisi, totalFrames);
+            int sisaFrames = totalFrames - buang;
+            sisa = new short[sisaFrames * 2];
+            System.arraycopy(stereo, buang * 2, sisa, 0, sisaFrames * 2);
+            posisi -= buang;
+            return keluar.toByteArray();
+        }
     }
 
     private void tidur(long ms) {
