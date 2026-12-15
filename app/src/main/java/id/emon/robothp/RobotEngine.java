@@ -44,7 +44,10 @@ public class RobotEngine {
         keadaan = k;
         if (pendengar != null) pendengar.berubah(nama, k);
     }
-    private volatile int sampleIndex = 0;
+    // ID sesi audio input (nStreamID), naik 1..250 tiap lagu seperti
+    // Alfia (field k/h di dex base.apk). Bukan 0 terus.
+    private volatile int streamIdBerikut = 1;
+    private volatile int streamIdSekarang = 0;
 
     private static final int EV_CON_SUCCESS = 10;
     private static final int EV_CON_FAILED = 20;
@@ -213,7 +216,15 @@ public class RobotEngine {
         if (id <= 0) id = tt.getRootChannelID();
         int cmd = tt.doJoinChannelByID(id, cfg.optString("chanpasswd", ""));
         log("Masuk channel " + channel + " (id " + id + ", cmd " + cmd + ")");
-        tt.enableVoiceTransmission(true);
+        // JANGAN enableVoiceTransmission(true): dokumentasi SDK resmi
+        // (TeamTalk.h TT_InsertAudioBlock) menyatakan insertAudioBlock
+        // PASTI GAGAL kalau flag CLIENT_TX_VOICE aktif karena
+        // STREAMTYPE_VOICE sudah dipakai transmisi mikrofon. Itu akar
+        // terbukti laporan Emon 15 Des 2026 07.23 (v0.16 blok ditolak
+        // SDK 50x): kode lama memanggil enableVoiceTransmission(true)
+        // di sini dan sebelum putar. Alfia (base.apk) tidak pernah
+        // memanggilnya sama sekali. Matikan eksplisit untuk berjaga-jaga.
+        tt.enableVoiceTransmission(false);
         tt.setSoundOutputMute(true);
     }
 
@@ -463,8 +474,17 @@ public class RobotEngine {
         MediaCodec codec = MediaCodec.createDecoderByType(mime);
         codec.configure(format, null, null, 0);
         codec.start();
-        boolean tx = tt.enableVoiceTransmission(true);
-        log("Voice transmission diaktifkan: " + tx);
+        // Sesi audio input baru tiap lagu, pola Alfia.
+        streamIdSekarang = streamIdBerikut;
+        streamIdBerikut = streamIdBerikut >= 250 ? 1 : streamIdBerikut + 1;
+        // Pastikan CLIENT_TX_VOICE (0x100) tidak aktif, kalau aktif
+        // insertAudioBlock pasti ditolak SDK (TeamTalk.h).
+        tt.enableVoiceTransmission(false);
+        int flags = tt.getFlags();
+        log("Siap kirim suara: streamID " + streamIdSekarang
+                + ", channel saya " + tt.getMyChannelID()
+                + ", flags SDK 0x" + Integer.toHexString(flags)
+                + ", CLIENT_TX_VOICE " + ((flags & 0x100) != 0 ? "AKTIF (insert akan ditolak!)" : "mati"));
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean masukSelesai = false;
         boolean keluarSelesai = false;
@@ -582,6 +602,12 @@ public class RobotEngine {
                                 log("Blok suara pertama dikirim 48000 Hz stereo, "
                                         + "insertAudioBlock="
                                         + (ok ? "BERHASIL" : "DITOLAK SDK"));
+                                // Keterangan ke peminta tidak cuma
+                                // "mencari dan mengunduh": kabari saat
+                                // lagu benar-benar mulai diputar.
+                                if (ok && pemintaTerakhir > 0)
+                                    kirimPesan(pemintaTerakhir,
+                                            "Memutar: " + laguSekarang);
                             }
                             if (blokBerhasilInsert == 0 && blokGagalInsert >= 50)
                                 throw new Exception("SDK TeamTalk menolak semua "
@@ -625,18 +651,39 @@ public class RobotEngine {
                         + ", blok diterima SDK " + blokBerhasilInsert
                         + ", ditolak " + blokGagalInsert
                         + ", keras puncak " + peak);
+            // Akhiri sesi audio input dengan blok kosong pola Alfia
+            // (nSamples=0, lpRawAudio kosong, nStreamID sama), supaya
+            // sesi berikutnya bersih. Dokumentasi SDK: sesi berakhir
+            // saat blok kosong di-insert.
+            if (tt != null && (blokBerhasilInsert > 0 || blokGagalInsert > 0)) {
+                try {
+                    AudioBlock akhir = new AudioBlock();
+                    akhir.nStreamID = streamIdSekarang;
+                    akhir.nSampleRate = 48000;
+                    akhir.nChannels = 2;
+                    akhir.nSamples = 0;
+                    akhir.lpRawAudio = new byte[0];
+                    akhir.uSampleIndex = 0;
+                    boolean okAkhir = tt.insertAudioBlock(akhir);
+                    log("Sesi suara diakhiri (blok kosong streamID "
+                            + streamIdSekarang + "): "
+                            + (okAkhir ? "BERHASIL" : "DITOLAK SDK"));
+                } catch (Throwable ignored) {}
+            }
             try { codec.stop(); } catch (Exception ignored) {}
             try { codec.release(); } catch (Exception ignored) {}
             ex.release();
         }
     }
 
-    // v0.16 (laporan Emon 15 Des 2026 07.17: frame terkirim tapi
-    // "belum ada suara"): blok sekarang SELALU 48000 Hz stereo seperti
-    // robot Rust yang terbukti bunyi (ffmpeg -ac 2 -ar 48000), bukan
-    // sample rate mentah lagu (kemarin 22050 Hz). Hasil insertAudioBlock
-    // dicek: dulu nilai boolean-nya dibuang, jadi log bilang "terkirim"
-    // walau SDK menolak bloknya diam-diam.
+    // Blok SELALU 48000 Hz stereo (v0.16), hasil insertAudioBlock dicek.
+    // Perbaikan laporan Emon 15 Des 2026 07.23 (blok DITOLAK SDK 50x):
+    // akar terbukti enableVoiceTransmission(true) lama (lihat
+    // joinChannel). Bentuk blok disamakan persis Alfia Android
+    // (dex base.apk T/b1): nStreamID = ID sesi naik 1..250,
+    // uSampleIndex selalu 0 (dokumentasi SDK: diabaikan),
+    // uStreamTypes tidak diisi (0; insert memang selalu
+    // STREAMTYPE_VOICE menurut TeamTalk.h).
     private boolean kirimBlok(byte[] pcm48kStereo) {
         if (tt == null) return false;
         if (volume != 100) {
@@ -650,14 +697,13 @@ public class RobotEngine {
             }
         }
         AudioBlock blok = new AudioBlock();
-        blok.lpRawAudio = pcm48kStereo;
-        blok.nSamples = 960; // 20ms di 48000 Hz
-        blok.nChannels = 2;
+        blok.nStreamID = streamIdSekarang;
         blok.nSampleRate = 48000;
-        blok.nStreamID = 0;
-        blok.uStreamTypes = 1; // STREAMTYPE_VOICE
-        blok.uSampleIndex = sampleIndex;
-        sampleIndex += 960;
+        blok.nChannels = 2;
+        blok.nSamples = 960; // 20ms di 48000 Hz
+        blok.lpRawAudio = pcm48kStereo;
+        blok.uSampleIndex = 0;
+        // uStreamTypes sengaja 0 seperti Alfia.
         return tt.insertAudioBlock(blok);
     }
 

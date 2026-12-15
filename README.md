@@ -63,3 +63,10 @@ robot, impor dokumen `.tt` / `.json`, tambah robot baru, semua Android
 ## Lisensi bahan
 
 SDK TeamTalk milik BearWare. Mesin YouTube memakai API InnerTube YouTube.
+
+- **0.16 kode 17**: akar blok suara ditolak SDK terbukti dari
+  TeamTalk.h — `enableVoiceTransmission(true)` lama menyalakan
+  CLIENT_TX_VOICE sehingga `insertAudioBlock` pasti gagal. Sekarang
+  dimatikan eksplisit, blok pola Alfia (nStreamID sesi 1..250,
+  uSampleIndex 0, uStreamTypes 0, akhiri blok kosong), flags SDK
+  dicatat, peminta dikabari "Memutar: <judul>".
