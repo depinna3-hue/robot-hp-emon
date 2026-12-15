@@ -1,12 +1,12 @@
 {
   "versi": "0.16",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon 0.16 kode 20 (nama versi tetap 0.16 atas permintaan Emon). Dari laporan Emon 15 Des 2026 07.57: unduhan lagu berhenti persis 448 KB, HTTP 403 berulang walau URL disegarkan IOS/ANDROID. Penyebab terbukti reproduksi: URL adaptive IOS/ANDROID tanpa token hanya melayani ~70 detik pertama lagu (itag 139 berhenti persis 448 KB, itag 140 persis 1024 KB, lompat langsung ke posisi itu pun 403), dan VISIONOS/ANDROID_VR menjawab LOGIN_REQUIRED tanpa visitorData. Perbaikan: visitorData sesi anonim diambil dari responseContext dan request player diulang dengannya sehingga VISIONOS OK; jalur utama sekarang HLS audio itag 233 (AAC ~50 kbps, segmen ~31 KB per 5 detik, ringan jaringan) yang segmen tengah dan terakhirnya terbukti dijawab 200, diunduh berurutan di latar ditempel jadi aliran byte, segmen gagal dicoba ulang dan daftar segmen disegarkan; probe URL adaptive sekarang wajib lewat 448 KB dan ekor file supaya URL yang tengahnya 403 ditolak, bukan dipakai. Lock, info kesalahan berhenti, hapus server per nama, dan keterangan Memutar tetap dipertahankan.",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon 0.16 kode 21 (nama versi tetap 0.16 atas permintaan Emon). Dari laporan Emon 15 Des 2026 08.17: masih mencari lagu tidak selesai-selesai. Penyebab terbukti reproduksi query yang sama: search WEB jawabannya 1380 KB, jadi di jaringan HP lambat semenit lebih cuma mengunduh daftar hasil, ditambah player VISIONOS diulang dua kali karena visitorData belum ada dan probe segmen HLS utuh makan 1,4-6,5 detik. Perbaikan: pencarian MWEB ringan 396 KB urutan hasil sama (judul headline compactVideoRenderer), fallback WEB kalau kosong/gagal; visitorData dari jawaban search disimpan sehingga player VISIONOS langsung OK; timeout diperketat (post 10/20 detik); probe segmen cukup Range 1 KB timeout 8 detik dan timeout probe tidak menolak HLS; log kemajuan tiap tahap (cari selesai berapa detik dan KB, calon ke berapa, klien mana berapa detik) supaya laporan menunjukkan tahap yang lama. HLS itag 233, lock, info kesalahan berhenti, hapus server per nama, keterangan Memutar tetap.",
   "apk": {
     "versi": "0.16",
-    "versionCode": 20,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.16-r5/RobotHpEmon.apk",
-    "sha256": "1e6866235cb824444492085a015ed1b89a314ae8319cb7db79874d921488b8e9",
-    "catatan": "Perbaiki 403 di 448 KB: visitorData supaya VISIONOS tidak LOGIN_REQUIRED, streaming HLS itag 233 segmen ringan, probe adaptive wajib ekor file. Versi tetap 0.16, kode 20."
+    "versionCode": 21,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.16-r6/RobotHpEmon.apk",
+    "sha256": "cc1c622d724deeb17f6c05ed6c1f24a5c54aae849639a4242c04bb52fcfe446c",
+    "catatan": "Perbaiki mencari lama: search MWEB ringan 396 KB bukan WEB 1380 KB, visitorData dari search, timeout ketat, probe segmen Range 1 KB, log kemajuan tiap tahap. Versi tetap 0.16, kode 21."
   },
   "bahan": {
     "jni_arm64-v8a": {

@@ -363,6 +363,9 @@ public class RobotEngine {
         File folder = new File(ctx.getCacheDir(), "lagu");
         if (!folder.exists()) folder.mkdirs();
         log((autoplay ? "Autoplay: " : "Mencari: ") + query);
+        YouTube.pencatat = new YouTube.Pencatat() {
+            public void log(String pesan) { RobotEngine.this.log(pesan); }
+        };
         List<String> calon = new ArrayList<String>();
         String dariLink = YouTube.videoIdDariLink(query);
         if (dariLink != null) {
@@ -381,9 +384,13 @@ public class RobotEngine {
         // tanpa menunggu unduhan selesai. Kalau hasil pertama ditolak
         // YouTube (403/login), coba hasil berikutnya, jangan langsung mati.
         Exception gagalTerakhir = null;
+        int nomorCalon = 0;
         for (String videoId : calon) {
+            nomorCalon++;
             if (!jalan || berhentiLagu) return;
             try {
+                log("Mengambil lagu calon " + nomorCalon + " dari "
+                        + calon.size() + "...");
                 YouTube.Stream stream = YouTube.ambilStream(videoId);
                 videoIdTerakhir = videoId;
                 laguSekarang = stream.judul;

@@ -54,16 +54,33 @@ public class YouTube {
         }
     }
 
+    // Pencatat kemajuan: log robot yang sedang mencari, supaya laporan
+    // menunjukkan tahap mana yang lama (cari/player/HLS), bukan cuma
+    // "Mencari:" lalu diam ber-menit-menit (laporan Emon 15 Des 2026
+    // 08.17: masih mencari tidak selesai-selesai, tanpa keterangan).
+    public interface Pencatat { void log(String pesan); }
+    public static volatile Pencatat pencatat;
+    private static void catat(String pesan) {
+        Pencatat pc = pencatat;
+        if (pc != null) pc.log(pesan);
+    }
+    private static String detik(long mulai) {
+        return String.format(java.util.Locale.US, "%.1f",
+                (System.currentTimeMillis() - mulai) / 1000.0);
+    }
+
     public static class Hasil {
         public String videoId, judul;
         Hasil(String v, String j) { videoId = v; judul = j; }
     }
 
+    private static volatile int ukuranResponsTerakhir = 0;
+
     private static JSONObject post(String path, JSONObject body, String ua) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(
                 "https://www.youtube.com/youtubei/v1/" + path + "?key=" + KEY).openConnection();
         con.setRequestMethod("POST");
-        con.setConnectTimeout(30000); con.setReadTimeout(60000);
+        con.setConnectTimeout(8000); con.setReadTimeout(15000);
         con.setRequestProperty("Content-Type", "application/json");
         con.setRequestProperty("User-Agent", ua);
         con.setDoOutput(true);
@@ -78,6 +95,7 @@ public class YouTube {
             while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
             in.close();
         }
+        ukuranResponsTerakhir = bos.size();
         String isi = new String(bos.toByteArray(), StandardCharsets.UTF_8);
         if (kode < 200 || kode >= 300)
             throw new Exception("YouTube " + path + " HTTP " + kode + ": "
@@ -94,13 +112,24 @@ public class YouTube {
         return ctx;
     }
 
+    private static JSONObject konteksMweb() throws Exception {
+        JSONObject client = new JSONObject();
+        client.put("clientName", "MWEB");
+        client.put("clientVersion", "2.20241201.01.00");
+        client.put("hl", "id"); client.put("gl", "ID");
+        JSONObject ctx = new JSONObject(); ctx.put("client", client);
+        return ctx;
+    }
+
     private static void kumpulkanVideo(Object o, List<Hasil> hasil) {
         if (o instanceof JSONObject) {
             JSONObject jo = (JSONObject) o;
             JSONObject vr = jo.optJSONObject("videoRenderer");
+            if (vr == null) vr = jo.optJSONObject("compactVideoRenderer");
             if (vr != null && !vr.optString("videoId").isEmpty()) {
                 String judul = "";
                 JSONObject t = vr.optJSONObject("title");
+                if (t == null) t = vr.optJSONObject("headline");
                 if (t != null) {
                     JSONArray runs = t.optJSONArray("runs");
                     if (runs != null && runs.length() > 0)
@@ -120,14 +149,51 @@ public class YouTube {
         }
     }
 
+    // Pencarian ringan (laporan Emon 15 Des 2026 08.17: mencari lama
+    // tidak selesai-selesai). Terbukti reproduksi query yang sama dari
+    // komputer Luna: search WEB jawabannya 1380 KB, MWEB cuma 396 KB
+    // dengan urutan hasil yang sama (judul di headline
+    // compactVideoRenderer), jadi di jaringan HP yang lambat WEB bisa
+    // semenit lebih cuma untuk mengunduh daftar hasil. visitorData
+    // dari jawaban search disimpan sekalian: player VISIONOS langsung
+    // OK dengannya (terbukti), tidak perlu request player dua kali.
     public static List<Hasil> cari(String query) throws Exception {
+        long mulai = System.currentTimeMillis();
+        try {
+            JSONObject body = new JSONObject();
+            body.put("context", konteksMweb());
+            body.put("query", query);
+            JSONObject resp = post("search", body,
+                    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+            simpanVisitorData(resp);
+            List<Hasil> hasil = new ArrayList<Hasil>();
+            kumpulkanVideo(resp, hasil);
+            catat("Cari selesai dalam " + detik(mulai) + " detik: "
+                    + hasil.size() + " hasil, jawaban "
+                    + (ukuranResponsTerakhir / 1024) + " KB (MWEB ringan).");
+            if (!hasil.isEmpty()) return hasil;
+            catat("Cari MWEB kosong, coba WEB...");
+        } catch (Exception e) {
+            catat("Cari MWEB gagal sesudah " + detik(mulai) + " detik ("
+                    + e.getMessage() + "), coba WEB...");
+        }
         JSONObject body = new JSONObject();
         body.put("context", konteksWeb());
         body.put("query", query);
         JSONObject resp = post("search", body, "Mozilla/5.0");
+        simpanVisitorData(resp);
         List<Hasil> hasil = new ArrayList<Hasil>();
         kumpulkanVideo(resp, hasil);
+        catat("Cari selesai dalam " + detik(mulai) + " detik: "
+                + hasil.size() + " hasil, jawaban "
+                + (ukuranResponsTerakhir / 1024) + " KB (WEB).");
         return hasil;
+    }
+
+    private static void simpanVisitorData(JSONObject resp) {
+        JSONObject rc = resp == null ? null : resp.optJSONObject("responseContext");
+        String vd = rc == null ? "" : rc.optString("visitorData", "");
+        if (!vd.isEmpty()) visitorData = vd;
     }
 
     public static String videoIdDariLink(String teks) {
@@ -159,7 +225,7 @@ public class YouTube {
                 if (a > 0 && panjang > 0 && panjang <= a + 1024) continue;
                 try {
                     HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-                    con.setConnectTimeout(10000); con.setReadTimeout(15000);
+                    con.setConnectTimeout(8000); con.setReadTimeout(10000);
                     con.setRequestProperty("User-Agent", ua);
                     con.setRequestProperty("Range",
                             "bytes=" + a + "-" + (a + potongan - 1));
@@ -268,7 +334,7 @@ public class YouTube {
 
     private static String ambilTeks(String url, String ua) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-        con.setConnectTimeout(10000); con.setReadTimeout(20000);
+        con.setConnectTimeout(8000); con.setReadTimeout(15000);
         con.setRequestProperty("User-Agent", ua);
         int kode = con.getResponseCode();
         if (kode < 200 || kode >= 300)
@@ -307,14 +373,26 @@ public class YouTube {
                 if (baris.startsWith("http")) segmen.add(baris);
             }
             if (segmen.size() < 2) continue;
-            // Probe segmen tengah: bukti lewat batas 448 KB.
-            HttpURLConnection con = (HttpURLConnection)
-                    new URL(segmen.get(segmen.size() / 2)).openConnection();
-            con.setConnectTimeout(10000); con.setReadTimeout(20000);
-            con.setRequestProperty("User-Agent", ua);
-            int kode = con.getResponseCode();
-            con.disconnect();
-            if (kode < 200 || kode >= 300) continue;
+            // Probe segmen tengah: bukti lewat batas 448 KB. Cukup
+            // Range 1 KB pertama segmen dan timeout pendek: probe utuh
+            // terbukti makan 1,4-6,5 detik bahkan dari jaringan cepat,
+            // ikut bikin "mencari" terasa lama. Timeout probe bukan
+            // bukti segmen ditolak (HLS sudah terbukti jalan), jadi
+            // tetap dipakai dan unduhan latar yang membuktikan; hanya
+            // jawaban HTTP gagal yang menolak itag ini.
+            try {
+                HttpURLConnection con = (HttpURLConnection)
+                        new URL(segmen.get(segmen.size() / 2)).openConnection();
+                con.setConnectTimeout(8000); con.setReadTimeout(8000);
+                con.setRequestProperty("User-Agent", ua);
+                con.setRequestProperty("Range", "bytes=0-1023");
+                int kode = con.getResponseCode();
+                con.disconnect();
+                if (kode < 200 || kode >= 300) continue;
+            } catch (Exception eProbe) {
+                catat("Probe segmen HLS itag " + itag + " lambat/gagal ("
+                        + eProbe.getMessage() + "), tetap pakai HLS.");
+            }
             Stream hasil = new Stream(judul, uri, ua,
                     "YouTube " + nama + " HLS itag " + itag, 0, 32768);
             hasil.videoId = videoId;
@@ -330,6 +408,7 @@ public class YouTube {
         StringBuilder sebab = new StringBuilder();
         String[] klien = {"VISIONOS", "ANDROID_VR", "ANDROID", "IOS"};
         for (String nama : klien) {
+            long mulaiKlien = System.currentTimeMillis();
             try {
                 JSONObject resp = player(videoId, nama);
                 JSONObject status = resp.optJSONObject("playabilityStatus");
@@ -350,7 +429,11 @@ public class YouTube {
                         Stream hls = streamHls(videoId, judul,
                                 streaming.optString("hlsManifestUrl"),
                                 uaKlien(nama), nama);
-                        if (hls != null) return hls;
+                        if (hls != null) {
+                            catat("Lagu siap dari " + nama + " HLS dalam "
+                                    + detik(mulaiKlien) + " detik.");
+                            return hls;
+                        }
                         sebab.append(nama).append(" HLS gagal; ");
                     } catch (Exception eHls) {
                         sebab.append(nama).append(" HLS ")
@@ -384,6 +467,8 @@ public class YouTube {
                                 probe[0] > 0 ? probe[0] : panjang,
                                 (int) probe[1]);
                         hasilStream.videoId = videoId;
+                        catat("Lagu siap dari " + nama + " dalam "
+                                + detik(mulaiKlien) + " detik.");
                         return hasilStream;
                     }
                     sebab.append(nama).append(" itag ").append(f.optInt("itag"))
@@ -392,6 +477,8 @@ public class YouTube {
                 if (audio.isEmpty()) sebab.append(nama).append(": tanpa audio; ");
             } catch (Exception e) {
                 sebab.append(nama).append(": ").append(e.getMessage()).append("; ");
+                catat("Klien " + nama + " gagal sesudah "
+                        + detik(mulaiKlien) + " detik: " + e.getMessage());
             }
         }
         throw new Exception("YouTube menolak streaming video ini. " + sebab);
