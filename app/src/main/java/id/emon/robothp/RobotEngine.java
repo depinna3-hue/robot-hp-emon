@@ -434,7 +434,7 @@ public class RobotEngine {
         MediaExtractor ex = new MediaExtractor();
         try {
             ex.setDataSource(sumber);
-            putarExtractor(ex);
+            putarExtractor(ex, sumber);
         } finally {
             sumber.close();
         }
@@ -443,12 +443,12 @@ public class RobotEngine {
     private void putarFile(File berkas) throws Exception {
         MediaExtractor ex = new MediaExtractor();
         ex.setDataSource(berkas.getAbsolutePath());
-        putarExtractor(ex);
+        putarExtractor(ex, null);
     }
 
     // Decode audio pakai decoder HP, resample ke 48000 Hz stereo,
     // kirim PCM ke channel 20ms per blok (960 frame).
-    private void putarExtractor(MediaExtractor ex) throws Exception {
+    private void putarExtractor(MediaExtractor ex, SumberRange sumber) throws Exception {
         frameTerakhir = 0;
         int trek = -1;
         MediaFormat format = null;
@@ -489,6 +489,9 @@ public class RobotEngine {
         boolean masukSelesai = false;
         boolean keluarSelesai = false;
         long mulaiNs = System.nanoTime();
+        boolean mulaiKirim = false; // buffer bunyi 2 detik dulu, pola Alfia
+        long blokTerakhirMs = 0;
+        long terunduhSaatWatchdog = -1;
         long frameTerkirim = 0; // frame 48kHz
         long frameTerakhirMs = System.currentTimeMillis();
         boolean logBlokPertama = false;
@@ -507,13 +510,35 @@ public class RobotEngine {
                         - frameTerkirim * 1000000000L / 48000;
                         frameTerakhirMs = System.currentTimeMillis(); continue; }
                 if (System.currentTimeMillis() - frameTerakhirMs > 20000) {
-                    String sebab = frameTerkirim == 0
-                            ? "Watchdog: tidak ada frame suara pertama dalam 20 detik"
-                            : "Watchdog: tidak ada frame suara baru 20 detik di tengah lagu";
-                    log(sebab + ", frame terkirim " + frameTerkirim
-                            + ", lagu: " + laguSekarang);
-                    throw new Exception(sebab + " (frame terkirim "
-                            + frameTerkirim + ").");
+                    // Unduhan latar masih maju = jaringan lambat sesaat,
+                    // bukan macet: tunggu, jangan matikan lagu di tengah
+                    // (keluhan Emon 15 Des 2026 07.37 bunyi berhenti
+                    // padahal jaringan stabil, Alfia lancar karena
+                    // unduh-di-depan di latar).
+                    long terunduh = sumber == null ? -1 : sumber.byteTerunduh();
+                    if (sumber != null && !sumber.unduhSelesai()
+                            && terunduh != terunduhSaatWatchdog) {
+                        terunduhSaatWatchdog = terunduh;
+                        frameTerakhirMs = System.currentTimeMillis();
+                        log("Bunyi menunggu unduhan: buffer "
+                                + (terunduh / 1024) + " KB dari "
+                                + (sumber.panjangTotal() / 1024)
+                                + " KB, lagu dilanjutkan, tidak dimatikan.");
+                    } else {
+                        String sebab = frameTerkirim == 0
+                                ? "Watchdog: tidak ada frame suara pertama dalam 20 detik"
+                                : "Watchdog: tidak ada frame suara baru 20 detik di tengah lagu";
+                        log(sebab + ", frame terkirim " + frameTerkirim
+                                + ", buffer unduhan "
+                                + (sumber == null ? "file lokal"
+                                        : (terunduh / 1024) + " KB, selesai="
+                                                + sumber.unduhSelesai()
+                                                + (sumber.galatUnduh().isEmpty() ? ""
+                                                        : ", galat=" + sumber.galatUnduh()))
+                                + ", lagu: " + laguSekarang);
+                        throw new Exception(sebab + " (frame terkirim "
+                                + frameTerkirim + ").");
+                    }
                 }
                 if (!masukSelesai) {
                     int idx = codec.dequeueInputBuffer(10000);
@@ -574,6 +599,26 @@ public class RobotEngine {
                         System.arraycopy(hasil48, 0, gabung, siap.length, hasil48.length);
                         int blokBytes = 960 * 2 * 2; // 20ms 48k stereo 16-bit
                         int posisi = 0;
+                        // Buffer bunyi: kumpulkan 2 detik PCM dulu sebelum
+                        // blok pertama dikirim, supaya gangguan jaringan/
+                        // decode sesaat tidak langsung jadi bunyi berhenti.
+                        if (!mulaiKirim && !keluarSelesai
+                                && gabung.length < 48000 * 2 * 2 * 2) {
+                            siap = gabung;
+                            codec.releaseOutputBuffer(outIdx, false);
+                            continue;
+                        }
+                        if (!mulaiKirim) {
+                            mulaiKirim = true;
+                            mulaiNs = System.nanoTime();
+                            log("Buffer bunyi siap " + (gabung.length / 1024)
+                                    + " KB PCM, mulai kirim suara"
+                                    + (sumber == null ? " dari file lokal."
+                                            : ", buffer unduhan "
+                                                    + (sumber.byteTerunduh() / 1024)
+                                                    + " KB dari "
+                                                    + (sumber.panjangTotal() / 1024) + " KB."));
+                        }
                         while (posisi + blokBytes <= gabung.length
                                 && jalan && !berhentiLagu) {
                             while (jeda && jalan && !berhentiLagu) {
@@ -592,6 +637,17 @@ public class RobotEngine {
                                 int av = Math.abs(v);
                                 if (av > peak) peak = av;
                             }
+                            long sekarangMs = System.currentTimeMillis();
+                            if (blokTerakhirMs > 0 && sekarangMs - blokTerakhirMs > 1000)
+                                log("Bunyi tersendat " + (sekarangMs - blokTerakhirMs)
+                                        + " ms di detik ke-" + (frameTerkirim / 48000)
+                                        + " lagu, buffer unduhan "
+                                        + (sumber == null ? "file lokal"
+                                                : (sumber.byteTerunduh() / 1024) + " KB dari "
+                                                        + (sumber.panjangTotal() / 1024)
+                                                        + " KB, selesai=" + sumber.unduhSelesai())
+                                        + ", lagu dilanjutkan.");
+                            blokTerakhirMs = sekarangMs;
                             boolean ok = kirimBlok(blok);
                             if (ok) blokBerhasilInsert++; else blokGagalInsert++;
                             frameTerkirim += 960;
@@ -622,14 +678,28 @@ public class RobotEngine {
                                         + ", blok diterima SDK " + blokBerhasilInsert
                                         + ", ditolak " + blokGagalInsert
                                         + ", keras puncak " + peak + " ("
-                                        + String.format("%.1f", db) + " dB), lagu: "
-                                        + laguSekarang);
+                                        + String.format("%.1f", db) + " dB)"
+                                        + (sumber == null ? ""
+                                                : ", buffer unduhan "
+                                                        + (sumber.byteTerunduh() / 1024)
+                                                        + " KB dari "
+                                                        + (sumber.panjangTotal() / 1024) + " KB")
+                                        + ", lagu: " + laguSekarang);
                                 if (peak == 0)
                                     throw new Exception("Hasil decode hening total "
                                             + "(peak 0) sesudah 5 detik, decoder "
                                             + "mengeluarkan suara kosong.");
                             }
                             long targetNs = mulaiNs + frameTerkirim * 1000000000L / 48000;
+                            long sekarangNs = System.nanoTime();
+                            // Anti-ledakan: sesudah tersendat jangan kirim
+                            // blok meledak mengejar ketertinggalan, itu
+                            // membuat antrean SDK membuang suara. Geser
+                            // jam kirim, cukup kejar 250 ms.
+                            if (targetNs < sekarangNs - 250000000L) {
+                                mulaiNs += (sekarangNs - 250000000L) - targetNs;
+                                targetNs = mulaiNs + frameTerkirim * 1000000000L / 48000;
+                            }
                             long tungguMs = (targetNs - System.nanoTime()) / 1000000L;
                             if (tungguMs > 2) tidur(Math.min(tungguMs, 100));
                         }

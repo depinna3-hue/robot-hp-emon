@@ -1,12 +1,12 @@
 {
   "versi": "0.16",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon 0.16 kode 17 (versi disamakan atas permintaan Emon, jujur belum terbukti bunyi). Dari laporan Emon 15 Des 2026 07.23 blok suara DITOLAK SDK 50x: akar terbukti dokumentasi SDK resmi TeamTalk.h TT_InsertAudioBlock menyatakan insert pasti gagal kalau flag CLIENT_TX_VOICE aktif, dan kode lama memanggil enableVoiceTransmission(true) saat masuk channel dan sebelum putar. Alfia (base.apk) tidak pernah memanggilnya. Sekarang voice transmission dimatikan eksplisit, blok disamakan Alfia (nStreamID sesi naik 1..250, uSampleIndex 0, uStreamTypes 0), sesi diakhiri blok kosong, flags SDK dicatat sebelum kirim, peminta dikabari Memutar: judul saat blok pertama diterima.",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon 0.16 kode 18 (nama versi tetap 0.16 atas permintaan Emon). Dari keluhan Emon 15 Des 2026 07.36-07.37: (1) pengaturan tidak bisa dibuka untuk menghapus server yang tidak dipakai: tombol Pengaturan dulu cuma menggambar ulang layar tanpa memindah fokus TalkBack, pengaturan terkubur di bawah daftar server, dan satu-satunya tombol hapus menghapus robot yang dipilih (bawaan nomor 1) tanpa nama/konfirmasi. Sekarang tiap server ada tombol Pengaturan dan Hapus server tepat di bawah namanya, Pengaturan menggulir + fokus TalkBack ke judul pengaturannya, hapus pakai pop up konfirmasi bernama, robot terhubung digeser nomornya supaya sambungan server lain tidak kacau. (2) bunyi berhenti di tengah lagu padahal jaringan stabil, Alfia lancar: terbukti dari aset Alfia (ytworker.py) dia mengunduh lagu ke file progresif di latar, bunyi mulai sesudah byte pertama, unduhan lanjut dengan coba ulang; punya kita membaca jaringan sinkron di utas decode cache satu potongan tanpa unduh-di-depan. Sekarang unduh-di-depan di latar pola Alfia, buffer bunyi 2 detik sebelum blok pertama, jam kirim anti-ledakan mengejar ketertinggalan, watchdog tidak mematikan lagu selama unduhan masih maju, tersendat dicatat sebabnya di log.",
   "apk": {
     "versi": "0.16",
-    "versionCode": 17,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.16-r2/RobotHpEmon.apk",
-    "sha256": "69ff84c29105a1632b3e73b30a68221dd9dbdf7f5960bb27b4710cf75d515f84",
-    "catatan": "Perbaikan blok ditolak SDK: voice transmission dimatikan, blok pola Alfia. Versi tetap 0.16, kode 17."
+    "versionCode": 18,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.16-r3/RobotHpEmon.apk",
+    "sha256": "cd41449fe30bb10928c714b9e2722c4c491f04f4fa8defa055b5866c030542ac",
+    "catatan": "Hapus server per nama + pengaturan fokus TalkBack; unduh-di-depan pola Alfia supaya bunyi tidak berhenti di tengah lagu. Versi tetap 0.16, kode 18."
   },
   "bahan": {
     "jni_arm64-v8a": {

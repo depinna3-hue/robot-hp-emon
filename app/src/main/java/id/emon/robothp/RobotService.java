@@ -24,6 +24,7 @@ public class RobotService extends Service {
     public static final String AKSI_SEMUA = "id.emon.robothp.SEMUA";
     public static final String AKSI_STOP_SEMUA = "id.emon.robothp.STOP_SEMUA";
     public static final String AKSI_BAHAN = "id.emon.robothp.BAHAN";
+    public static final String AKSI_HAPUS = "id.emon.robothp.HAPUS";
 
     // Keadaan unduhan bahan, dibaca layar utama tiap detik supaya kemajuan
     // terdengar TalkBack, dan laporan gagal untuk pop up salin kegagalan.
@@ -46,6 +47,19 @@ public class RobotService extends Service {
     public static boolean terhubung(int idx) {
         String k = keadaan(idx);
         return k.startsWith("terhubung") || k.equals("menyambung");
+    }
+
+    // Sesudah server nomor idx dihapus dari daftar, keadaan server di
+    // bawahnya naik satu nomor supaya label daftar tetap cocok.
+    public static void geserKeadaanSetelahHapus(int idx) {
+        synchronized (KEADAAN) {
+            KEADAAN.remove(idx);
+            java.util.List<Integer> kunci = new java.util.ArrayList<Integer>(KEADAAN.keySet());
+            java.util.Collections.sort(kunci);
+            for (int k : kunci) {
+                if (k > idx) KEADAAN.put(k - 1, KEADAAN.remove(k));
+            }
+        }
     }
 
     private PowerManager.WakeLock wake;
@@ -104,6 +118,10 @@ public class RobotService extends Service {
                         : "Bahan gagal diunduh. Pop up kegagalan tampil, ketuk Salin kegagalan lalu kirim ke Luna.";
                 tampilNotifikasi(statusBahan);
             }}).start();
+            return START_STICKY;
+        }
+        if (AKSI_HAPUS.equals(aksi)) {
+            hapusIndeks(intent.getIntExtra("indeks", -1));
             return START_STICKY;
         }
         if (AKSI_TOGGLE.equals(aksi)) {
@@ -175,12 +193,7 @@ public class RobotService extends Service {
             synchronized (mesin) {
                 if (mesin.containsKey(idx)) return;
                 RobotEngine e = new RobotEngine(this, r);
-                e.setPendengar(new RobotEngine.Pendengar() {
-                    public void berubah(String namaRobot, String keadaan) {
-                        KEADAAN.put(idx, keadaan);
-                        tampilNotifikasi(namaRobot + ": " + keadaan);
-                    }
-                });
+                pasangPendengar(e, idx);
                 mesin.put(idx, e);
                 KEADAAN.put(idx, "menyambung");
                 e.mulai();
@@ -190,6 +203,41 @@ public class RobotService extends Service {
             KEADAAN.put(idx, "terputus");
             catatGagal(Gagal.simpan(this, "menghubungkan robot nomor " + (idx + 1), e, ""));
         }
+    }
+
+    private void pasangPendengar(RobotEngine e, final int idx) {
+        e.setPendengar(new RobotEngine.Pendengar() {
+            public void berubah(String namaRobot, String keadaan) {
+                KEADAAN.put(idx, keadaan);
+                tampilNotifikasi(namaRobot + ": " + keadaan);
+            }
+        });
+    }
+
+    // Server dihapus dari daftar saat ada robot jalan: putus robot itu,
+    // lalu mesin server di bawahnya digeser naik satu nomor (pendengarnya
+    // dipasang ulang dengan nomor baru) supaya ketuk connect/disconnect
+    // dan label keadaan tetap menunjuk robot yang benar.
+    private void hapusIndeks(int idx) {
+        if (idx < 0) return;
+        synchronized (mesin) {
+            RobotEngine e = mesin.remove(idx);
+            if (e != null) e.berhenti();
+            java.util.List<Integer> kunci = new java.util.ArrayList<Integer>(mesin.keySet());
+            java.util.Collections.sort(kunci);
+            for (int k : kunci) {
+                if (k > idx) {
+                    RobotEngine geser = mesin.remove(k);
+                    mesin.put(k - 1, geser);
+                    pasangPendengar(geser, k - 1);
+                }
+            }
+        }
+        geserKeadaanSetelahHapus(idx);
+        Store.log(this, "Server nomor " + (idx + 1) + " dihapus dari daftar.");
+        tampilNotifikasi(mesin.isEmpty() ? "Semua robot terputus."
+                : mesin.size() + " robot terhubung.");
+        if (mesin.isEmpty()) stopSelf();
     }
 
     private void putus(int idx) {

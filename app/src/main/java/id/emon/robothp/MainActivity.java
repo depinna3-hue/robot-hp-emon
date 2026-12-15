@@ -45,6 +45,8 @@ public class MainActivity extends Activity {
     private JSONObject root;
     private int dipilih = 0;
     private LinearLayout layar;
+    private ScrollView gulirLayar;
+    private TextView judulPengaturan;
     private TextView status;
     private final Map<String, EditText> kolom = new LinkedHashMap<String, EditText>();
     private final Map<String, CheckBox> centang = new LinkedHashMap<String, CheckBox>();
@@ -180,6 +182,7 @@ public class MainActivity extends Activity {
         Gagal.bersihkanBilaVersiBerubah(this);
         root = Store.load(this);
         ScrollView gulir = new ScrollView(this);
+        gulirLayar = gulir;
         layar = new LinearLayout(this);
         layar.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
@@ -412,6 +415,7 @@ public class MainActivity extends Activity {
     }
 
     private void gambar() {
+        judulPengaturan = null;
         layar.removeAllViews();
         kolom.clear(); centang.clear();
         judul("Robot HP Emon versi " + Update.versiNama(this), 24);
@@ -443,7 +447,8 @@ public class MainActivity extends Activity {
                 ? "Belum ada server. Impor dokumen robot (.tt atau .json) di bawah, "
                   + "atau ketuk Tambah robot baru lalu isi alamat server dan akun robotnya."
                 : "Ketuk dua kali nama server untuk menghubungkan robotnya, "
-                  + "ketuk dua kali lagi untuk memutus sambungan, seperti Alfia dan Parekoy.");
+                  + "ketuk dua kali lagi untuk memutus sambungan, seperti Alfia dan Parekoy. "
+                  + "Di bawah tiap nama server ada tombol Pengaturan dan tombol Hapus server itu.");
         layar.addView(petunjuk);
         tombolServer.clear();
         for (int i = 0; i < robots().length(); i++) {
@@ -466,7 +471,17 @@ public class MainActivity extends Activity {
             String namaR = r == null ? "Robot" : r.optString("nama", "Robot");
             tombol("Pengaturan: " + namaR + (i == dipilih ? " (sedang dibuka di bawah)" : ""),
                 new View.OnClickListener() { public void onClick(View v) {
-                    simpanDariLayar(); dipilih = idx; gambar();
+                    bukaPengaturan(idx);
+                }});
+            // Hapus tepat di bawah servernya sendiri: dulu satu-satunya jalan
+            // menghapus adalah tombol "Hapus robot yang dipilih" jauh di
+            // bawah yang menghapus robot nomor pilihan (bawaan nomor 1)
+            // tanpa nama dan tanpa konfirmasi, dan pengaturan robot lain
+            // tidak terjangkau TalkBack karena layar digambar ulang tanpa
+            // memindah fokus (keluhan Emon 15 Des 2026 07.36).
+            tombol("Hapus server: " + namaR,
+                new View.OnClickListener() { public void onClick(View v) {
+                    konfirmasiHapus(idx);
                 }});
         }
         tombol("Tambah robot baru", new View.OnClickListener() { public void onClick(View v) {
@@ -482,17 +497,16 @@ public class MainActivity extends Activity {
             i.setType("*/*");
             startActivityForResult(i, REQ_IMPOR);
         }});
-        tombol("Hapus robot yang dipilih", new View.OnClickListener() { public void onClick(View v) {
-            if (robots().length() == 0) { pesan("Belum ada robot yang bisa dihapus."); return; }
-            robots().remove(dipilih); dipilih = 0; Store.save(MainActivity.this, root); gambar();
-            pesan(robots().length() == 0
-                    ? "Robot dihapus. Daftar server sekarang kosong, impor dokumen robot untuk menambah."
-                    : "Robot dihapus.");
-        }});
 
         JSONObject r = robotDipilih();
         if (r != null) {
-            judul("Pengaturan robot: " + r.optString("nama", "Robot"), 20);
+            judulPengaturan = judul("Pengaturan robot: " + r.optString("nama", "Robot"), 20);
+            judulPengaturan.setFocusable(true);
+            final int idxDipilih = dipilih;
+            tombol("Hapus server ini: " + r.optString("nama", "Robot"),
+                new View.OnClickListener() { public void onClick(View v) {
+                    konfirmasiHapus(idxDipilih);
+                }});
             for (String[] c : CENTANG_ROBOT) {
                 CheckBox cb = new CheckBox(this);
                 cb.setText(c[1]); cb.setContentDescription(c[1]);
@@ -562,6 +576,76 @@ public class MainActivity extends Activity {
         TextView catatan = new TextView(this);
         catatan.setText("Tidak ada server bawaan, daftar server mulai kosong. Impor dokumen robot (.tt atau .json) atau ketuk Tambah robot baru lalu isi alamat server, username, dan kata sandi akun robot di pengaturan, simpan, lalu ketuk dua kali nama server di daftar atas untuk menghubungkan, ketuk dua kali lagi untuk memutus. Orang kirim pesan pribadi ke robot: h untuk bantuan, p judul lagu untuk memutar, s berhenti, n berikutnya, v 120 volume. Aplikasi tetap jalan saat layar mati selama tidak ditutup paksa.");
         layar.addView(catatan);
+    }
+
+    // Buka pengaturan robot tertentu DAN pindah ke sana: gulir layar ke
+    // judul pengaturannya, beri fokus TalkBack ke judul itu, umumkan.
+    // Dulu layar cuma digambar ulang, fokus hilang ke atas dan pengaturan
+    // terkubur jauh di bawah daftar server, jadi terasa tidak bisa dibuka.
+    private void bukaPengaturan(final int idx) {
+        simpanDariLayar(); dipilih = idx; gambar();
+        JSONObject r = robotDipilih();
+        final String nama = r == null ? "Robot" : r.optString("nama", "Robot");
+        penyegar.post(new Runnable() { public void run() {
+            if (judulPengaturan != null && gulirLayar != null) {
+                gulirLayar.smoothScrollTo(0, Math.max(0, judulPengaturan.getTop() - 24));
+                judulPengaturan.requestFocus();
+                if (Build.VERSION.SDK_INT >= 16)
+                    judulPengaturan.performAccessibilityAction(
+                            android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+                judulPengaturan.announceForAccessibility("Pengaturan " + nama
+                        + " dibuka. Di bawah judul ini ada tombol Hapus server ini, "
+                        + "lalu semua kolom pengaturannya.");
+            }
+        }});
+    }
+
+    private void konfirmasiHapus(final int idx) {
+        JSONObject r = robots().optJSONObject(idx);
+        if (r == null) { pesan("Server itu sudah tidak ada."); gambar(); return; }
+        final String nama = r.optString("nama", "Robot");
+        String host = r.optString("host", "");
+        String channel = r.optString("channel", "");
+        boolean nyambung = RobotService.terhubung(idx);
+        String isi = "Hapus server " + nama + (host.isEmpty() ? "" : " (" + host + ")")
+                + (channel.isEmpty() ? "" : ", channel " + channel) + " dari daftar?"
+                + (nyambung ? " Robot ini sedang terhubung, sambungannya akan diputus dulu." : "")
+                + " Server lain tidak ikut terhapus.";
+        new AlertDialog.Builder(this)
+                .setTitle("Hapus server " + nama + "?")
+                .setMessage(isi)
+                .setPositiveButton("Hapus server ini", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { hapusServer(idx); }
+                })
+                .setNegativeButton("Batal, jangan hapus", null)
+                .show();
+        if (status != null) status.announceForAccessibility(
+                "Pop up hapus server " + nama + " tampil. Ketuk Hapus server ini untuk menghapus, atau Batal.");
+    }
+
+    private void hapusServer(int idx) {
+        JSONObject r = robots().optJSONObject(idx);
+        if (r == null) { gambar(); return; }
+        String nama = r.optString("nama", "Robot");
+        simpanDariLayar();
+        // Robot yang sedang jalan digeser nomornya di service supaya
+        // sambungan server lain tidak kacau sesudah daftar menyusut.
+        boolean adaTerhubung = false;
+        for (int i = 0; i < robots().length(); i++)
+            if (RobotService.terhubung(i)) { adaTerhubung = true; break; }
+        if (adaTerhubung) {
+            Intent it = new Intent(this, RobotService.class);
+            it.setAction(RobotService.AKSI_HAPUS);
+            it.putExtra("indeks", idx);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(it); else startService(it);
+        } else {
+            RobotService.geserKeadaanSetelahHapus(idx);
+        }
+        robots().remove(idx);
+        if (dipilih > idx) dipilih--;
+        if (dipilih >= robots().length()) dipilih = Math.max(0, robots().length() - 1);
+        Store.save(this, root); gambar();
+        pesan("Server " + nama + " dihapus. Sisa " + robots().length() + " server di daftar.");
     }
 
     private void tambahKolom(String key, String label, String jenis, String nilai) {
