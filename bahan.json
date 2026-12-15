@@ -1,12 +1,12 @@
 {
   "versi": "0.16",
-  "keterangan": "Daftar bahan + pembaruan Robot HP Emon 0.16 kode 19 (nama versi tetap 0.16 atas permintaan Emon). Dari keluhan Emon 15 Des 2026 07.49 lagu berhenti sendiri di tengah, apa penyebabnya, tambah lock, tambah info kesalahan berhenti. Penyebab terbukti dari log: tiga lagu berhenti di isi lagu detik ke-70,6 persis (frame sama 3.389.760) padahal durasi 229-264 detik, buffer unduhan mandek 448 KB, log menulis Lagu selesai. Unduhan latar mati diam-diam, lagu main dari buffer sampai habis, decoder mengira file habis. Bukan lock/timer pemotong. Perbaikan: WifiLock ditambah di samping WakeLock dan keadaan lock dicatat di log lagu; unduhan yang mati dicatat sebabnya, URL lagu disegarkan dan unduhan dilanjut dari posisi terakhir sampai 10x pulih, potongan maksimal 64 KB; readAt menunggu pemulihan 90 detik dan tidak mengira file habis selama unduhan belum lengkap; kalau tetap berhenti di tengah, keterangan kesalahan lengkap (detik berhenti dari durasi, frame, blok, sample terakhir, buffer unduhan, segar URL, galat, lock) dicatat dan pop up Salin kegagalan tampil.",
+  "keterangan": "Daftar bahan + pembaruan Robot HP Emon 0.16 kode 20 (nama versi tetap 0.16 atas permintaan Emon). Dari laporan Emon 15 Des 2026 07.57: unduhan lagu berhenti persis 448 KB, HTTP 403 berulang walau URL disegarkan IOS/ANDROID. Penyebab terbukti reproduksi: URL adaptive IOS/ANDROID tanpa token hanya melayani ~70 detik pertama lagu (itag 139 berhenti persis 448 KB, itag 140 persis 1024 KB, lompat langsung ke posisi itu pun 403), dan VISIONOS/ANDROID_VR menjawab LOGIN_REQUIRED tanpa visitorData. Perbaikan: visitorData sesi anonim diambil dari responseContext dan request player diulang dengannya sehingga VISIONOS OK; jalur utama sekarang HLS audio itag 233 (AAC ~50 kbps, segmen ~31 KB per 5 detik, ringan jaringan) yang segmen tengah dan terakhirnya terbukti dijawab 200, diunduh berurutan di latar ditempel jadi aliran byte, segmen gagal dicoba ulang dan daftar segmen disegarkan; probe URL adaptive sekarang wajib lewat 448 KB dan ekor file supaya URL yang tengahnya 403 ditolak, bukan dipakai. Lock, info kesalahan berhenti, hapus server per nama, dan keterangan Memutar tetap dipertahankan.",
   "apk": {
     "versi": "0.16",
-    "versionCode": 19,
-    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.16-r4/RobotHpEmon.apk",
-    "sha256": "6f7354c2af250a679c1158110b5a70b98d2bf6e7a90047cc5139eec7072a1244",
-    "catatan": "Lock WakeLock+WifiLock, unduhan mati disegarkan URL dan dilanjut, info kesalahan berhenti di tengah lengkap + pop up salin kegagalan. Versi tetap 0.16, kode 19."
+    "versionCode": 20,
+    "url": "https://github.com/depinna3-hue/robot-hp-emon/releases/download/v0.16-r5/RobotHpEmon.apk",
+    "sha256": "1e6866235cb824444492085a015ed1b89a314ae8319cb7db79874d921488b8e9",
+    "catatan": "Perbaiki 403 di 448 KB: visitorData supaya VISIONOS tidak LOGIN_REQUIRED, streaming HLS itag 233 segmen ringan, probe adaptive wajib ekor file. Versi tetap 0.16, kode 20."
   },
   "bahan": {
     "jni_arm64-v8a": {

@@ -388,8 +388,13 @@ public class RobotEngine {
                 videoIdTerakhir = videoId;
                 laguSekarang = stream.judul;
                 log("URL audio ketemu dari " + stream.sumber
-                        + ", potongan Range " + (stream.potongan / 1024)
-                        + " KB, ukuran " + (stream.panjang / 1024) + " KB");
+                        + (stream.segmen != null
+                                ? ", " + stream.segmen.size()
+                                        + " segmen HLS diunduh di latar"
+                                : ", potongan Range "
+                                        + (stream.potongan / 1024)
+                                        + " KB, ukuran "
+                                        + (stream.panjang / 1024) + " KB"));
                 log("Streaming langsung: " + stream.judul
                         + " (" + stream.sumber + ")");
                 try {

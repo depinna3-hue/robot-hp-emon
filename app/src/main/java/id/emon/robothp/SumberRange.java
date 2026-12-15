@@ -55,6 +55,13 @@ public class SumberRange extends MediaDataSource {
     private volatile int segarUrl = 0;
     private volatile HttpURLConnection koneksiAktif = null;
     private Thread utasUnduh;
+    // Mode HLS: segmen audio berurutan, ditempel jadi satu aliran byte.
+    // Ini jalur utama sejak kode 20: URL adaptive IOS/ANDROID hanya
+    // melayani ~70 detik pertama lalu 403 (448 KB itag 139, laporan
+    // Emon 15 Des 2026 07.57, terbukti reproduksi), segmen HLS
+    // VISIONOS dijawab sampai segmen terakhir.
+    private volatile java.util.List<String> segmen;
+    private volatile int segmenSelesai = 0;
 
     public SumberRange(YouTube.Stream stream, Kabar kabar) {
         this.url = stream.url;
@@ -62,11 +69,14 @@ public class SumberRange extends MediaDataSource {
         this.videoId = stream.videoId;
         this.kabar = kabar;
         this.panjang = stream.panjang;
+        this.segmen = stream.segmen;
         if (stream.potongan >= 32768 && stream.potongan < this.potongan)
             this.potongan = stream.potongan;
         // Unduh-di-depan mulai sekarang, sebelum extractor membaca,
         // supaya buffer sudah jauh di depan saat bunyi mulai.
-        utasUnduh = new Thread(new Runnable() { public void run() { unduhDiDepan(); } });
+        utasUnduh = new Thread(new Runnable() { public void run() {
+            if (segmen != null) unduhSegmen(); else unduhDiDepan();
+        } });
         utasUnduh.setDaemon(true);
         utasUnduh.start();
     }
@@ -81,6 +91,16 @@ public class SumberRange extends MediaDataSource {
 
     // Ringkasan untuk keterangan kesalahan berhenti di tengah.
     public String ringkasan() {
+        if (segmen != null)
+            return "buffer unduhan HLS " + (byteTerunduh / 1024)
+                    + " KB, segmen " + segmenSelesai + " dari "
+                    + segmen.size() + ", unduhan "
+                    + (unduhSelesai ? (segmenSelesai >= segmen.size()
+                            ? "lengkap" : "MATI sebelum lengkap")
+                            : "masih jalan")
+                    + ", URL disegarkan " + segarUrl + "x"
+                    + (galatUnduh.isEmpty() ? ", tanpa galat unduh tercatat"
+                            : ", galat unduh terakhir: " + galatUnduh);
         return "buffer unduhan " + (byteTerunduh / 1024) + " KB dari "
                 + (panjang / 1024) + " KB, unduhan "
                 + (unduhSelesai ? (byteTerunduh >= panjang && panjang > 0
@@ -88,6 +108,125 @@ public class SumberRange extends MediaDataSource {
                 + ", URL disegarkan " + segarUrl + "x"
                 + (galatUnduh.isEmpty() ? ", tanpa galat unduh tercatat"
                         : ", galat unduh terakhir: " + galatUnduh);
+    }
+
+
+    // Unduh segmen HLS berurutan di latar, tempel ke cache pada offset
+    // berurutan. Segmen gagal dicoba ulang; kalau tetap gagal, daftar
+    // segmen disegarkan (ambilStream lagi) dan dilanjut dari segmen
+    // yang sama, sampai 10x pulih. Sebabnya selalu dicatat.
+    private void unduhSegmen() {
+        long posisi = 0;
+        int gagalBerturut = 0;
+        try {
+            while (!tutup && segmenSelesai < segmen.size()) {
+                try {
+                    byte[] isi = ambilSegmen(segmen.get(segmenSelesai));
+                    if (isi.length == 0)
+                        throw new IOException("Segmen HLS kosong nomor "
+                                + (segmenSelesai + 1) + " dari "
+                                + segmen.size());
+                    synchronized (kunci) {
+                        cache.put(posisi, isi);
+                        posisi += isi.length;
+                        byteTerunduh = posisi;
+                        segmenSelesai++;
+                        kunci.notifyAll();
+                    }
+                    gagalBerturut = 0;
+                    if (segmenSelesai % 20 == 0 || segmenSelesai == segmen.size())
+                        kabari("Unduhan HLS maju: segmen " + segmenSelesai
+                                + " dari " + segmen.size() + ", buffer "
+                                + (posisi / 1024) + " KB.");
+                } catch (Throwable e) {
+                    if (tutup) break;
+                    gagalBerturut++;
+                    galatUnduh = String.valueOf(e.getMessage());
+                    kabari("KESALAHAN unduhan HLS berhenti di segmen "
+                            + (segmenSelesai + 1) + " dari " + segmen.size()
+                            + ", buffer " + (posisi / 1024)
+                            + " KB, sebab: " + galatUnduh
+                            + ". Percobaan pulih " + gagalBerturut + "/10.");
+                    if (gagalBerturut > 10) break;
+                    try { Thread.sleep(Math.min(2000L * gagalBerturut, 10000L)); }
+                    catch (InterruptedException ie) { if (tutup) break; }
+                    if (videoId != null && !videoId.isEmpty()) {
+                        try {
+                            YouTube.Stream segar = YouTube.ambilStream(videoId);
+                            if (segar.segmen != null
+                                    && segar.segmen.size() >= segmen.size()) {
+                                segmen = segar.segmen;
+                                ua = segar.ua;
+                                segarUrl++;
+                                kabari("Daftar segmen HLS disegarkan dari "
+                                        + segar.sumber + " (ke-" + segarUrl
+                                        + "), lanjut segmen "
+                                        + (segmenSelesai + 1) + " dari "
+                                        + segmen.size() + ".");
+                            }
+                        } catch (Throwable e2) {
+                            kabari("Segarkan segmen HLS gagal: "
+                                    + e2.getMessage()
+                                    + ", coba lagi daftar lama.");
+                        }
+                    }
+                }
+            }
+        } finally {
+            unduhSelesai = true;
+            if (segmenSelesai >= segmen.size() && panjang <= 0)
+                panjang = byteTerunduh;
+            synchronized (kunci) { kunci.notifyAll(); }
+            if (!tutup) {
+                if (segmenSelesai >= segmen.size())
+                    kabari("Unduhan HLS lengkap: " + segmen.size()
+                            + " segmen, " + (byteTerunduh / 1024)
+                            + " KB, sisa lagu murni dari buffer.");
+                else
+                    kabari("KESALAHAN unduhan HLS MATI di segmen "
+                            + (segmenSelesai + 1) + " dari " + segmen.size()
+                            + ", buffer " + (byteTerunduh / 1024)
+                            + " KB, sebab terakhir: "
+                            + (galatUnduh.isEmpty() ? "tidak tercatat"
+                                    : galatUnduh) + ".");
+            }
+        }
+    }
+
+    private byte[] ambilSegmen(String urlSeg) throws IOException {
+        IOException galatTerakhir = null;
+        for (int coba = 0; coba < 5 && !tutup; coba++) {
+            HttpURLConnection con = (HttpURLConnection)
+                    new URL(urlSeg).openConnection();
+            koneksiAktif = con;
+            try {
+                con.setConnectTimeout(10000);
+                con.setReadTimeout(30000);
+                con.setRequestProperty("User-Agent", ua);
+                int kode = con.getResponseCode();
+                if (kode < 200 || kode >= 300)
+                    throw new IOException("Segmen HLS HTTP " + kode
+                            + " di segmen " + (segmenSelesai + 1)
+                            + " dari " + segmen.size());
+                InputStream in = con.getInputStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536]; int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                in.close();
+                return bos.toByteArray();
+            } catch (IOException e) {
+                galatTerakhir = e;
+                try { Thread.sleep(500L * (coba + 1)); }
+                catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt(); break;
+                }
+            } finally {
+                koneksiAktif = null;
+                con.disconnect();
+            }
+        }
+        if (galatTerakhir != null) throw galatTerakhir;
+        throw new IOException("Sumber streaming sudah ditutup.");
     }
 
     // Unduh berurutan dari awal sampai habis, pulih sendiri kalau mati:
@@ -230,6 +369,11 @@ public class SumberRange extends MediaDataSource {
             }
         }
         if (tutup) throw new IOException("Sumber streaming sudah ditutup.");
+        if (segmen != null)
+            throw new IOException("Unduhan HLS belum sampai posisi "
+                    + (posisi / 1024) + " KB, segmen " + segmenSelesai
+                    + " dari " + segmen.size() + ", galat terakhir: "
+                    + (galatUnduh.isEmpty() ? "tidak tercatat" : galatUnduh));
         // Cadangan: unduhan latar belum sampai / sudah selesai tapi posisi
         // ini belum ada. Ambil potongan ini langsung (tetap Range kecil).
         byte[] isi = ambilPotonganDenganUlang(posisi);

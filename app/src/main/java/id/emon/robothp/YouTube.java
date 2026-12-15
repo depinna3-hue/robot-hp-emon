@@ -45,6 +45,7 @@ public class YouTube {
 
     public static class Stream {
         public String judul, url, ua, sumber, videoId;
+        public java.util.List<String> segmen; // HLS: daftar URL segmen audio
         public long panjang;
         public int potongan; // ukuran potongan Range yang lolos probe
         Stream(String j, String u, String ua, String s, long p, int pot) {
@@ -148,7 +149,12 @@ public class YouTube {
         for (int potongan : ukuran) {
             long total = panjang;
             boolean lolos = true;
-            long[] awal = {0L, 2097152L};
+            // WAJIB probe lewat 448 KB dan ekor file: URL IOS/ANDROID
+            // tanpa token hanya melayani ~70 detik pertama (itag 139
+            // berhenti persis 448 KB, laporan Emon 15 Des 2026 07.57),
+            // probe awal saja lolos padahal tengahnya 403.
+            long ekor = panjang > 65536 ? panjang - 65536 : 0;
+            long[] awal = {0L, 524288L, ekor};
             for (long a : awal) {
                 if (a > 0 && panjang > 0 && panjang <= a + 1024) continue;
                 try {
@@ -223,6 +229,101 @@ public class YouTube {
         return UA_IOS;
     }
 
+
+    // visitorData sesi anonim. Terbukti 15 Des 2026 (reproduksi dari
+    // komputer Luna, video yang sama dengan laporan Emon): VISIONOS
+    // dan ANDROID_VR menjawab LOGIN_REQUIRED tanpa visitorData, dan
+    // OK + HLS sesudah request diulang dengan visitorData dari
+    // responseContext jawaban pertama. Tanpa ini aplikasi jatuh ke
+    // IOS/ANDROID yang URL-nya hanya melayani ~70 detik pertama lagu
+    // lalu HTTP 403 di posisi yang sama walau URL disegarkan (itag 139
+    // berhenti persis 448 KB, itag 140 persis 1024 KB, terbukti
+    // berurutan maupun lompat langsung ke posisi itu).
+    private static volatile String visitorData = "";
+
+    private static JSONObject player(String videoId, String nama) throws Exception {
+        for (int coba = 0; coba < 3; coba++) {
+            JSONObject body = new JSONObject();
+            JSONObject ctx = klien(nama);
+            if (!visitorData.isEmpty())
+                ctx.getJSONObject("client").put("visitorData", visitorData);
+            body.put("context", ctx);
+            body.put("videoId", videoId);
+            JSONObject resp = post("player", body, uaKlien(nama));
+            String vd = resp.optJSONObject("responseContext") == null ? ""
+                    : resp.optJSONObject("responseContext")
+                            .optString("visitorData", "");
+            JSONObject status = resp.optJSONObject("playabilityStatus");
+            String st = status == null ? "" : status.optString("status", "");
+            if ("LOGIN_REQUIRED".equals(st) && !vd.isEmpty()
+                    && !vd.equals(visitorData)) {
+                visitorData = vd;
+                continue; // ulangi dengan visitorData baru
+            }
+            if (!vd.isEmpty()) visitorData = vd;
+            return resp;
+        }
+        throw new Exception(nama + ": LOGIN_REQUIRED berulang");
+    }
+
+    private static String ambilTeks(String url, String ua) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(10000); con.setReadTimeout(20000);
+        con.setRequestProperty("User-Agent", ua);
+        int kode = con.getResponseCode();
+        if (kode < 200 || kode >= 300)
+            throw new Exception("HTTP " + kode);
+        InputStream in = con.getInputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[65536]; int n;
+        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        in.close(); con.disconnect();
+        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    // HLS audio dari manifest: itag 233 (AAC ~50 kbps, segmen ~31 KB
+    // per 5 detik, ringan untuk jaringan Emon) lebih dulu, lalu 234.
+    // Terbukti segmen pertama, tengah, dan terakhir dijawab 200,
+    // tidak kena batas 448 KB seperti URL adaptive IOS/ANDROID.
+    // Probe segmen tengah sebelum dipakai, bukan cuma awal.
+    private static Stream streamHls(String videoId, String judul,
+            String manifest, String ua, String nama) throws Exception {
+        String master = ambilTeks(manifest, ua);
+        String[] itagCoba = {"233", "234"};
+        for (String itag : itagCoba) {
+            String uri = null;
+            for (String baris : master.split("\n")) {
+                if (baris.contains("URI=\"") && baris.contains("/itag/" + itag + "/")) {
+                    int a = baris.indexOf("URI=\"") + 5;
+                    int b = baris.indexOf('"', a);
+                    if (b > a) uri = baris.substring(a, b);
+                }
+            }
+            if (uri == null) continue;
+            String playlist = ambilTeks(uri, ua);
+            List<String> segmen = new ArrayList<String>();
+            for (String baris : playlist.split("\n")) {
+                baris = baris.trim();
+                if (baris.startsWith("http")) segmen.add(baris);
+            }
+            if (segmen.size() < 2) continue;
+            // Probe segmen tengah: bukti lewat batas 448 KB.
+            HttpURLConnection con = (HttpURLConnection)
+                    new URL(segmen.get(segmen.size() / 2)).openConnection();
+            con.setConnectTimeout(10000); con.setReadTimeout(20000);
+            con.setRequestProperty("User-Agent", ua);
+            int kode = con.getResponseCode();
+            con.disconnect();
+            if (kode < 200 || kode >= 300) continue;
+            Stream hasil = new Stream(judul, uri, ua,
+                    "YouTube " + nama + " HLS itag " + itag, 0, 32768);
+            hasil.videoId = videoId;
+            hasil.segmen = segmen;
+            return hasil;
+        }
+        return null;
+    }
+
     // Resolve URL audio untuk streaming langsung. Dicoba semua klien,
     // tiap URL diprobe Range dulu; yang 403 dilewati, bukan dipakai.
     public static Stream ambilStream(String videoId) throws Exception {
@@ -230,10 +331,7 @@ public class YouTube {
         String[] klien = {"VISIONOS", "ANDROID_VR", "ANDROID", "IOS"};
         for (String nama : klien) {
             try {
-                JSONObject body = new JSONObject();
-                body.put("context", klien(nama));
-                body.put("videoId", videoId);
-                JSONObject resp = post("player", body, uaKlien(nama));
+                JSONObject resp = player(videoId, nama);
                 JSONObject status = resp.optJSONObject("playabilityStatus");
                 String st = status == null ? "" : status.optString("status", "");
                 if (!"OK".equals(st)) {
@@ -244,8 +342,22 @@ public class YouTube {
                 JSONObject detail = resp.optJSONObject("videoDetails");
                 if (detail != null && !detail.optString("title").isEmpty())
                     judul = detail.optString("title");
-                JSONArray formats = null;
                 JSONObject streaming = resp.optJSONObject("streamingData");
+                // HLS lebih dulu: segmennya tidak kena batas 448 KB.
+                if (streaming != null
+                        && !streaming.optString("hlsManifestUrl", "").isEmpty()) {
+                    try {
+                        Stream hls = streamHls(videoId, judul,
+                                streaming.optString("hlsManifestUrl"),
+                                uaKlien(nama), nama);
+                        if (hls != null) return hls;
+                        sebab.append(nama).append(" HLS gagal; ");
+                    } catch (Exception eHls) {
+                        sebab.append(nama).append(" HLS ")
+                                .append(eHls.getMessage()).append("; ");
+                    }
+                }
+                JSONArray formats = null;
                 if (streaming != null) formats = streaming.optJSONArray("adaptiveFormats");
                 List<JSONObject> audio = new ArrayList<JSONObject>();
                 if (formats != null) for (int i = 0; i < formats.length(); i++) {
@@ -293,6 +405,42 @@ public class YouTube {
         Stream stream = ambilStream(videoId);
         if (!folder.exists()) folder.mkdirs();
         File tujuan = new File(folder, videoId + ".m4a");
+        if (stream.segmen != null) {
+            FileOutputStream outSeg = new FileOutputStream(tujuan);
+            long totalSeg = 0;
+            try {
+                for (String urlSeg : stream.segmen) {
+                    Exception galatSeg = null;
+                    for (int coba = 0; coba < 5; coba++) {
+                        try {
+                            HttpURLConnection con = (HttpURLConnection)
+                                    new URL(urlSeg).openConnection();
+                            con.setConnectTimeout(10000);
+                            con.setReadTimeout(30000);
+                            con.setRequestProperty("User-Agent", stream.ua);
+                            int kode = con.getResponseCode();
+                            if (kode < 200 || kode >= 300)
+                                throw new Exception("Segmen HLS HTTP " + kode);
+                            InputStream in = con.getInputStream();
+                            byte[] buf = new byte[65536]; int n;
+                            while ((n = in.read(buf)) > 0) {
+                                outSeg.write(buf, 0, n); totalSeg += n;
+                            }
+                            in.close(); con.disconnect();
+                            galatSeg = null; break;
+                        } catch (Exception e) {
+                            galatSeg = e; Thread.sleep(1000L * (coba + 1));
+                        }
+                    }
+                    if (galatSeg != null) throw galatSeg;
+                }
+            } finally { outSeg.close(); }
+            if (totalSeg < 10000) {
+                tujuan.delete();
+                throw new Exception("Audio HLS terunduh terlalu kecil.");
+            }
+            return new String[]{stream.judul, tujuan.getAbsolutePath()};
+        }
         long posisi = 0;
         long potongan = stream.potongan > 0 ? stream.potongan : 262144L;
         int segarkan = 0;
