@@ -14,25 +14,36 @@ import java.util.TreeMap;
 // lanjut terus dengan coba ulang, jadi gangguan jaringan sesaat terserap
 // buffer dan bunyi tidak berhenti di tengah lagu.
 //
-// Sejarah akar masalah:
-// - v0.8-v0.10: MediaExtractor mengambil URL googlevideo sendiri dengan
-//   GET polos tanpa header Range, ditolak HTTP 403.
-// - v0.11-v0.16: readAt() sinkron di utas decode, cache cuma SATU
-//   potongan 256 KB, tanpa unduh-di-depan. Sekali ambil potongan lambat,
-//   utas decode berhenti, bunyi tersendat/berhenti di tengah lagu
-//   walau jaringan stabil (keluhan Emon 15 Des 2026 07.37, Alfia lancar
-//   karena unduh-ke-file progresif di latar).
-// Sekarang: utas latar mengunduh berurutan potongan Range kecil
-// (terbukti dijawab 206) ke cache memori, readAt() melayani dari cache
-// dan hanya menunggu bila unduhan belum sampai posisi itu. 403 ->
-// potongan dikecilkan separuh sampai 32 KB. Galat jaringan dicoba ulang
-// sampai 5x per potongan dengan jeda naik, seperti Alfia (3x + sleep 1).
-// MediaDataSource ada sejak Android 6 (API 23), aman di Vivo Android 8.1.
+// Akar berhenti di tengah yang terbukti dari log Emon 15 Des 2026
+// 07.33-07.47: tiga lagu berturut-turut berhenti di isi lagu detik
+// ke-70,6 persis (frame sama 3.389.760 di 48 kHz) padahal durasinya
+// 229-264 detik, buffer unduhan mandek di 448 KB, dan log menulis
+// "Lagu selesai". Artinya unduhan latar mati diam-diam di sekitar
+// 448 KB, lagu main dari buffer sampai habis, lalu extractor mengira
+// file habis (readAt mengembalikan -1 / melempar galat yang ditelan
+// MediaExtractor jadi akhir file), tanpa keterangan kesalahan sama
+// sekali. Bukan lock/timer: tidak ada timer pemotong di kode, robot
+// tetap terhubung dan aplikasi tetap jalan sesudah lagu berhenti.
+//
+// Perbaikan kode 19:
+// - Unduhan yang mati TIDAK diam: sebabnya dicatat ke log, URL lagu
+//   disegarkan (ambilStream lagi, pola yt-dlp Alfia yang mengekstrak
+//   ulang saat URL ditolak) dan unduhan dilanjut dari posisi terakhir,
+//   sampai 10x pulih. Potongan dikecilkan maksimal 64 KB.
+// - readAt tidak mengira file habis selama unduhan belum lengkap:
+//   menunggu pemulihan sampai 90 detik, dan galat terakhir disimpan
+//   untuk keterangan berhenti di tengah di RobotEngine.
+// - Kemajuan unduhan dicatat tiap 512 KB dan saat lengkap/mati,
+//   supaya laporan berikutnya membuktikan sendiri di mana matinya.
 public class SumberRange extends MediaDataSource {
-    private final String url;
-    private final String ua;
+    public interface Kabar { void log(String s); }
+
+    private volatile String url;
+    private volatile String ua;
+    private final String videoId;
+    private final Kabar kabar;
     private volatile long panjang;
-    private int potongan = 262144; // 256 KB
+    private int potongan = 65536; // 64 KB, jangan besar-besar (403 googlevideo)
     private volatile boolean tutup = false;
 
     // Cache potongan: posisi awal -> isi. Diakses dengan kunci.
@@ -41,21 +52,18 @@ public class SumberRange extends MediaDataSource {
     private volatile long byteTerunduh = 0;   // unduhan berurutan sampai sini
     private volatile boolean unduhSelesai = false;
     private volatile String galatUnduh = "";
+    private volatile int segarUrl = 0;
     private volatile HttpURLConnection koneksiAktif = null;
     private Thread utasUnduh;
 
-    public SumberRange(String url, String ua, long panjang) {
-        this(url, ua, panjang, 262144);
-    }
-
-    // potonganAwal dari probe bertingkat YouTube.bisaDiputar, ukuran yang
-    // terbukti lolos di HP ini, bukan selalu 256 KB.
-    public SumberRange(String url, String ua, long panjang, int potonganAwal) {
-        this.url = url;
-        this.ua = ua;
-        this.panjang = panjang;
-        if (potonganAwal >= 32768 && potonganAwal <= 262144)
-            this.potongan = potonganAwal;
+    public SumberRange(YouTube.Stream stream, Kabar kabar) {
+        this.url = stream.url;
+        this.ua = stream.ua;
+        this.videoId = stream.videoId;
+        this.kabar = kabar;
+        this.panjang = stream.panjang;
+        if (stream.potongan >= 32768 && stream.potongan < this.potongan)
+            this.potongan = stream.potongan;
         // Unduh-di-depan mulai sekarang, sebelum extractor membaca,
         // supaya buffer sudah jauh di depan saat bunyi mulai.
         utasUnduh = new Thread(new Runnable() { public void run() { unduhDiDepan(); } });
@@ -63,33 +71,106 @@ public class SumberRange extends MediaDataSource {
         utasUnduh.start();
     }
 
+    private void kabari(String s) { if (kabar != null) kabar.log(s); }
+
     public long byteTerunduh() { return byteTerunduh; }
     public boolean unduhSelesai() { return unduhSelesai; }
     public String galatUnduh() { return galatUnduh; }
     public long panjangTotal() { return panjang; }
+    public int segarUrl() { return segarUrl; }
 
-    // Unduh berurutan dari awal sampai habis. Lagu biasa cuma beberapa MB,
-    // jadi buffer cepat penuh dan sisa lagu murni dari memori.
+    // Ringkasan untuk keterangan kesalahan berhenti di tengah.
+    public String ringkasan() {
+        return "buffer unduhan " + (byteTerunduh / 1024) + " KB dari "
+                + (panjang / 1024) + " KB, unduhan "
+                + (unduhSelesai ? (byteTerunduh >= panjang && panjang > 0
+                        ? "lengkap" : "MATI sebelum lengkap") : "masih jalan")
+                + ", URL disegarkan " + segarUrl + "x"
+                + (galatUnduh.isEmpty() ? ", tanpa galat unduh tercatat"
+                        : ", galat unduh terakhir: " + galatUnduh);
+    }
+
+    // Unduh berurutan dari awal sampai habis, pulih sendiri kalau mati:
+    // catat sebabnya, segarkan URL, lanjut dari posisi terakhir.
     private void unduhDiDepan() {
         long posisi = 0;
+        int gagalBerturut = 0;
+        long laporTerakhir = 0;
         try {
             while (!tutup && (panjang <= 0 || posisi < panjang)) {
-                byte[] isi = ambilPotonganDenganUlang(posisi);
-                if (isi == null || isi.length == 0) break; // EOF
-                synchronized (kunci) {
-                    cache.put(posisi, isi);
-                    posisi += isi.length;
-                    byteTerunduh = posisi;
-                    buangCacheLama(posisi);
-                    kunci.notifyAll();
+                try {
+                    byte[] isi = ambilPotonganDenganUlang(posisi);
+                    if (isi == null || isi.length == 0)
+                        throw new IOException("Potongan kosong di posisi "
+                                + (posisi / 1024) + " KB dari "
+                                + (panjang / 1024)
+                                + " KB, server mengira file habis padahal belum");
+                    synchronized (kunci) {
+                        cache.put(posisi, isi);
+                        posisi += isi.length;
+                        byteTerunduh = posisi;
+                        buangCacheLama(posisi);
+                        kunci.notifyAll();
+                    }
+                    gagalBerturut = 0;
+                    if (posisi - laporTerakhir >= 512L * 1024) {
+                        laporTerakhir = posisi;
+                        kabari("Unduhan lagu maju: " + (posisi / 1024)
+                                + " KB dari " + (panjang / 1024) + " KB.");
+                    }
+                } catch (Throwable e) {
+                    if (tutup) break;
+                    gagalBerturut++;
+                    galatUnduh = String.valueOf(e.getMessage());
+                    kabari("KESALAHAN unduhan lagu berhenti di "
+                            + (posisi / 1024) + " KB dari "
+                            + (panjang / 1024) + " KB, sebab: "
+                            + galatUnduh + ". Percobaan pulih "
+                            + gagalBerturut + "/10.");
+                    if (gagalBerturut > 10) break;
+                    try { Thread.sleep(Math.min(2000L * gagalBerturut, 10000L)); }
+                    catch (InterruptedException ie) { if (tutup) break; }
+                    // Segarkan URL: URL googlevideo lama bisa ditolak
+                    // 403 sesudah sekian byte, URL baru lanjut dari
+                    // posisi yang sama (pola yt-dlp di Alfia).
+                    if (videoId != null && !videoId.isEmpty()) {
+                        try {
+                            YouTube.Stream segar = YouTube.ambilStream(videoId);
+                            url = segar.url;
+                            ua = segar.ua;
+                            if (segar.panjang > 0) panjang = segar.panjang;
+                            if (segar.potongan >= 32768
+                                    && segar.potongan < potongan)
+                                potongan = segar.potongan;
+                            segarUrl++;
+                            kabari("URL lagu disegarkan dari "
+                                    + segar.sumber + " (ke-" + segarUrl
+                                    + "), unduhan lanjut dari "
+                                    + (posisi / 1024) + " KB, potongan "
+                                    + (potongan / 1024) + " KB.");
+                        } catch (Throwable e2) {
+                            kabari("Segarkan URL lagu gagal: "
+                                    + e2.getMessage()
+                                    + ", coba lagi dengan URL lama.");
+                        }
+                    }
                 }
-                if (isi.length < potongan && panjang > 0 && posisi >= panjang) break;
             }
-        } catch (Throwable e) {
-            galatUnduh = String.valueOf(e.getMessage());
         } finally {
             unduhSelesai = true;
             synchronized (kunci) { kunci.notifyAll(); }
+            if (!tutup) {
+                if (panjang > 0 && byteTerunduh >= panjang)
+                    kabari("Unduhan lagu lengkap " + (byteTerunduh / 1024)
+                            + " KB, sisa lagu murni dari buffer.");
+                else
+                    kabari("KESALAHAN unduhan lagu MATI di "
+                            + (byteTerunduh / 1024) + " KB dari "
+                            + (panjang / 1024) + " KB sesudah "
+                            + segarUrl + "x segar URL, sebab terakhir: "
+                            + (galatUnduh.isEmpty() ? "tidak tercatat"
+                                    : galatUnduh) + ".");
+            }
         }
     }
 
@@ -114,7 +195,10 @@ public class SumberRange extends MediaDataSource {
         if (tutup) throw new IOException("Sumber streaming sudah ditutup.");
         if (ukuran == 0) return 0;
         if (panjang > 0 && posisi >= panjang) return -1;
-        long batasTunggu = System.currentTimeMillis() + 30000;
+        // Tunggu pemulihan unduhan sampai 90 detik. JANGAN mengira file
+        // habis selama unduhan belum lengkap: itu sebab lagu berhenti
+        // di tengah tanpa keterangan (log Emon 15 Des 2026 07.47).
+        long batasTunggu = System.currentTimeMillis() + 90000;
         synchronized (kunci) {
             while (!tutup) {
                 Map.Entry<Long, byte[]> en = cache.floorEntry(posisi);
@@ -126,9 +210,13 @@ public class SumberRange extends MediaDataSource {
                 }
                 if (unduhSelesai) {
                     if (posisi >= byteTerunduh) {
-                        if (!galatUnduh.isEmpty())
-                            throw new IOException("Unduhan lagu berhenti di "
-                                    + (byteTerunduh / 1024) + " KB: " + galatUnduh);
+                        if (panjang > 0 && byteTerunduh < panjang)
+                            throw new IOException("Unduhan lagu mati di "
+                                    + (byteTerunduh / 1024) + " KB dari "
+                                    + (panjang / 1024) + " KB, URL sudah "
+                                    + "disegarkan " + segarUrl + "x, sebab: "
+                                    + (galatUnduh.isEmpty() ? "tidak tercatat"
+                                            : galatUnduh));
                         return -1;
                     }
                     // Posisi di celah cache yang sudah dibuang (lagu sangat
@@ -145,7 +233,11 @@ public class SumberRange extends MediaDataSource {
         // Cadangan: unduhan latar belum sampai / sudah selesai tapi posisi
         // ini belum ada. Ambil potongan ini langsung (tetap Range kecil).
         byte[] isi = ambilPotonganDenganUlang(posisi);
-        if (isi == null || isi.length == 0) return -1;
+        if (isi == null || isi.length == 0)
+            throw new IOException("Potongan kosong di posisi "
+                    + (posisi / 1024) + " KB dari " + (panjang / 1024)
+                    + " KB, galat unduh terakhir: "
+                    + (galatUnduh.isEmpty() ? "tidak tercatat" : galatUnduh));
         synchronized (kunci) {
             cache.put(posisi, isi);
             kunci.notifyAll();
@@ -194,19 +286,35 @@ public class SumberRange extends MediaDataSource {
                     potongan /= 2;
                     continue;
                 }
-                if (kode == 416) return new byte[0]; // posisi lewat akhir file
+                if (kode == 416)
+                    throw new IOException("Streaming audio HTTP 416 di posisi "
+                            + (posisi / 1024) + " KB dari "
+                            + (panjang / 1024)
+                            + " KB, server mengira posisi lewat akhir file");
                 if (kode < 200 || kode >= 300)
                     throw new IOException("Streaming audio HTTP " + kode
                             + " (potongan " + (potongan / 1024) + " KB di posisi "
-                            + posisi + ")");
-                // Ukuran total dari Content-Range: bytes awal-akhir/total.
+                            + (posisi / 1024) + " KB dari "
+                            + (panjang / 1024) + " KB)");
+                // Ukuran total + awal potongan dari Content-Range:
+                // bytes awal-akhir/total. Awal yang tidak cocok berarti
+                // isi potongan bukan yang diminta, jangan dipakai.
                 String cr = con.getHeaderField("Content-Range");
                 if (cr != null && cr.contains("/")) {
                     try {
                         long total = Long.parseLong(
                                 cr.substring(cr.indexOf('/') + 1).trim());
                         if (total > 0) panjang = total;
-                    } catch (Exception ignored) {}
+                        String rentang = cr.substring(
+                                cr.indexOf(' ') + 1, cr.indexOf('/'));
+                        long awal = Long.parseLong(
+                                rentang.substring(0, rentang.indexOf('-')).trim());
+                        if (kode == 206 && awal != posisi)
+                            throw new IOException("Content-Range tidak cocok: "
+                                    + "diminta posisi " + (posisi / 1024)
+                                    + " KB, server kirim dari "
+                                    + (awal / 1024) + " KB");
+                    } catch (NumberFormatException ignored) {}
                 }
                 InputStream in = con.getInputStream();
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();

@@ -44,7 +44,7 @@ public class YouTube {
             "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 
     public static class Stream {
-        public String judul, url, ua, sumber;
+        public String judul, url, ua, sumber, videoId;
         public long panjang;
         public int potongan; // ukuran potongan Range yang lolos probe
         Stream(String j, String u, String ua, String s, long p, int pot) {
@@ -266,11 +266,14 @@ public class YouTube {
                     try { panjang = Long.parseLong(f.optString("contentLength", "0")); }
                     catch (Exception ignored) {}
                     long[] probe = bisaDiputar(f.optString("url"), uaKlien(nama), panjang);
-                    if (probe != null)
-                        return new Stream(judul, f.optString("url"),
+                    if (probe != null) {
+                        Stream hasilStream = new Stream(judul, f.optString("url"),
                                 uaKlien(nama), "YouTube " + nama,
                                 probe[0] > 0 ? probe[0] : panjang,
                                 (int) probe[1]);
+                        hasilStream.videoId = videoId;
+                        return hasilStream;
+                    }
                     sebab.append(nama).append(" itag ").append(f.optInt("itag"))
                             .append(" probe 403; ");
                 }

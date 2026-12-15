@@ -430,7 +430,9 @@ public class RobotEngine {
     // Cara lama ex.setDataSource(url) mengambil GET polos tanpa Range,
     // ditolak googlevideo HTTP 403: "Failed to instantiate extractor".
     private void putarStream(YouTube.Stream stream) throws Exception {
-        SumberRange sumber = new SumberRange(stream.url, stream.ua, stream.panjang, stream.potongan);
+        SumberRange sumber = new SumberRange(stream, new SumberRange.Kabar() {
+            public void log(String pesan) { RobotEngine.this.log(pesan); }
+        });
         MediaExtractor ex = new MediaExtractor();
         try {
             ex.setDataSource(sumber);
@@ -484,7 +486,8 @@ public class RobotEngine {
         log("Siap kirim suara: streamID " + streamIdSekarang
                 + ", channel saya " + tt.getMyChannelID()
                 + ", flags SDK 0x" + Integer.toHexString(flags)
-                + ", CLIENT_TX_VOICE " + ((flags & 0x100) != 0 ? "AKTIF (insert akan ditolak!)" : "mati"));
+                + ", CLIENT_TX_VOICE " + ((flags & 0x100) != 0 ? "AKTIF (insert akan ditolak!)" : "mati")
+                + ", lock: " + RobotService.statusLock());
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean masukSelesai = false;
         boolean keluarSelesai = false;
@@ -501,6 +504,10 @@ public class RobotEngine {
         int outEncoding = 2; // PCM 16-bit
         Resample48k resampler = new Resample48k(outRate, outChannels);
         byte[] siap = new byte[0]; // PCM 48k stereo menunggu dikirim
+        long sampleTerakhirUs = -1;
+        long laporJalanBerikut = 48000L * 30;
+        boolean berhentiTengah = false;
+        String infoBerhentiTengah = "";
         int blokGagalInsert = 0;
         int blokBerhasilInsert = 0;
         int peak = 0;
@@ -550,7 +557,8 @@ public class RobotEngine {
                                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             masukSelesai = true;
                         } else {
-                            codec.queueInputBuffer(idx, 0, n, ex.getSampleTime(), 0);
+                            sampleTerakhirUs = ex.getSampleTime();
+                            codec.queueInputBuffer(idx, 0, n, sampleTerakhirUs, 0);
                             ex.advance();
                         }
                     }
@@ -690,6 +698,14 @@ public class RobotEngine {
                                             + "(peak 0) sesudah 5 detik, decoder "
                                             + "mengeluarkan suara kosong.");
                             }
+                            if (frameTerkirim >= laporJalanBerikut) {
+                                laporJalanBerikut += 48000L * 30;
+                                log("Lagu jalan detik " + (frameTerkirim / 48000)
+                                        + " dari " + durasiDtk + ", "
+                                        + (sumber == null ? "file lokal"
+                                                : sumber.ringkasan())
+                                        + ", lock: " + RobotService.statusLock());
+                            }
                             long targetNs = mulaiNs + frameTerkirim * 1000000000L / 48000;
                             long sekarangNs = System.nanoTime();
                             // Anti-ledakan: sesudah tersendat jangan kirim
@@ -716,11 +732,36 @@ public class RobotEngine {
                         + frameTerkirim + ", blok diterima SDK "
                         + blokBerhasilInsert + ", ditolak " + blokGagalInsert
                         + ", keras puncak " + peak);
-            else if (keluarSelesai)
+            else if (keluarSelesai && durasiDtk > 0
+                    && frameTerkirim < (durasiDtk - 5) * 48000L) {
+                // Decoder mengira file habis padahal lagu belum selesai:
+                // ini berhenti di tengah, BUKAN lagu selesai. Catat
+                // keterangan kesalahan lengkap dan lempar sebagai
+                // kegagalan supaya pop up Salin kegagalan tampil
+                // (keluhan Emon 15 Des 2026 07.49-07.50).
+                berhentiTengah = true;
+                infoBerhentiTengah = "KESALAHAN lagu berhenti di tengah di detik "
+                        + (frameTerkirim / 48000) + " dari " + durasiDtk
+                        + " detik, lagu: " + laguSekarang
+                        + ", frame terkirim " + frameTerkirim
+                        + ", blok diterima SDK " + blokBerhasilInsert
+                        + ", ditolak " + blokGagalInsert
+                        + ", keras puncak " + peak
+                        + ", sample terakhir extractor detik "
+                        + (sampleTerakhirUs < 0 ? "tidak diketahui"
+                                : String.valueOf(sampleTerakhirUs / 1000000L))
+                        + ", " + (sumber == null ? "file lokal"
+                                : sumber.ringkasan())
+                        + ", lock: " + RobotService.statusLock()
+                        + ". Decoder mengira file habis sebelum lagu selesai.";
+                log(infoBerhentiTengah);
+            } else if (keluarSelesai)
                 log("Lagu selesai, frame terkirim " + frameTerkirim
                         + ", blok diterima SDK " + blokBerhasilInsert
                         + ", ditolak " + blokGagalInsert
-                        + ", keras puncak " + peak);
+                        + ", keras puncak " + peak
+                        + ", durasi lagu " + durasiDtk + " detik, "
+                        + (sumber == null ? "file lokal" : sumber.ringkasan()));
             // Akhiri sesi audio input dengan blok kosong pola Alfia
             // (nSamples=0, lpRawAudio kosong, nStreamID sama), supaya
             // sesi berikutnya bersih. Dokumentasi SDK: sesi berakhir
@@ -744,6 +785,7 @@ public class RobotEngine {
             try { codec.release(); } catch (Exception ignored) {}
             ex.release();
         }
+        if (berhentiTengah) throw new Exception(infoBerhentiTengah);
     }
 
     // Blok SELALU 48000 Hz stereo (v0.16), hasil insertAudioBlock dicek.

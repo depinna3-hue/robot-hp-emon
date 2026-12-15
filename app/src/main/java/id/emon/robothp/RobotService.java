@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.net.wifi.WifiManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.HashMap;
@@ -63,6 +64,15 @@ public class RobotService extends Service {
     }
 
     private PowerManager.WakeLock wake;
+    private WifiManager.WifiLock wifi;
+    // Keadaan lock dibaca RobotEngine untuk log lagu, supaya laporan
+    // membuktikan lock benar-benar dipegang saat lagu jalan.
+    public static volatile boolean wakeDiPegang = false;
+    public static volatile boolean wifiDiPegang = false;
+    public static String statusLock() {
+        return "WakeLock=" + (wakeDiPegang ? "dipegang" : "TIDAK dipegang")
+                + ", WifiLock=" + (wifiDiPegang ? "dipegang" : "TIDAK dipegang");
+    }
     private final Map<Integer, RobotEngine> mesin = new HashMap<Integer, RobotEngine>();
     private NotificationManager nm;
     private String teksTerakhir = "";
@@ -99,10 +109,35 @@ public class RobotService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         tampilNotifikasi("Robot HP siap.");
+        // Lock pengunci supaya lagu tidak berhenti di tengah: CPU
+        // jangan tidur (WakeLock) dan radio WiFi jangan tidur
+        // (WifiLock, keluhan Emon 15 Des 2026 07.49 lagu berhenti
+        // sendiri). Dipegang selama service hidup, dicek ulang tiap
+        // perintah masuk, dilepas hanya saat service mati.
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (pm != null && wake == null) {
-            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "robothp:robot");
-            wake.acquire();
+        if (pm != null) {
+            if (wake == null) {
+                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "robothp:robot");
+                wake.setReferenceCounted(false);
+            }
+            if (!wake.isHeld()) wake.acquire();
+            wakeDiPegang = wake.isHeld();
+        }
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                if (wifi == null) {
+                    wifi = wm.createWifiLock(
+                            WifiManager.WIFI_MODE_FULL_HIGH_PERF, "robothp:wifi");
+                    wifi.setReferenceCounted(false);
+                }
+                if (!wifi.isHeld()) wifi.acquire();
+                wifiDiPegang = wifi.isHeld();
+            }
+        } catch (Throwable e) {
+            wifiDiPegang = false;
+            Store.log(this, "WifiLock gagal dipegang: " + e.getMessage());
         }
         String aksi = intent == null ? AKSI_SEMUA : intent.getAction();
         if (AKSI_STOP_SEMUA.equals(aksi)) {
@@ -265,6 +300,9 @@ public class RobotService extends Service {
         stopSemua();
         Store.log(this, "Service robot berhenti.");
         if (wake != null && wake.isHeld()) wake.release();
+        if (wifi != null && wifi.isHeld()) wifi.release();
+        wakeDiPegang = false;
+        wifiDiPegang = false;
         super.onDestroy();
     }
 }
